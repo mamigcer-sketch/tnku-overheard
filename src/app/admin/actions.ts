@@ -3,20 +3,8 @@
 import prisma from '@/lib/prisma';
 import { revalidatePath } from 'next/cache';
 
-const PARTY_LOCATIONS = [
-  'PARTY_ITIRAF',
-  'PARTY_REZIL',
-  'PARTY_LINC',
-  'PARTY_LİNÇ',
-  'PARTY_IFSA',
-  'PARTY_OVERHEARD',
-];
-
-// Parti giriş şifresi kontrolü
-export async function verifyPartyPassword(password: string) {
-  const normalized = (password || '').trim().toLocaleLowerCase('tr-TR');
-  return normalized === 'scap';
-}
+const MIX_LOCATIONS = ['MIX_POP', 'MIX_RAP', 'MIX_ROCK'];
+const ROUND_LOCATION = 'MIX_VOTE_ROUND';
 
 // Admin paneli giriş şifresi kontrolü
 export async function verifyAdminPassword(password: string) {
@@ -24,33 +12,148 @@ export async function verifyAdminPassword(password: string) {
   return normalized === 'dayılar';
 }
 
-// Bekleyen itirafları getir
+// Aktif oylama turu ID'sini getir
+async function getCurrentRoundId(): Promise<string> {
+  const roundRecord = await prisma.post.findFirst({
+    where: { location: ROUND_LOCATION },
+    orderBy: { createdAt: 'desc' },
+  });
+
+  if (roundRecord && roundRecord.content) {
+    return roundRecord.content;
+  }
+
+  const initialRound = '1';
+  await prisma.post.create({
+    data: {
+      type: 'SYSTEM',
+      location: ROUND_LOCATION,
+      content: initialRound,
+      status: 'COMPLETED',
+    },
+  });
+
+  return initialRound;
+}
+
+// Canlı Pop / Rap / Rock oy durumunu getir
+export async function getMixVoteStats() {
+  const [roundId, votes] = await Promise.all([
+    getCurrentRoundId(),
+    prisma.post.findMany({
+      where: {
+        type: 'MIX_VOTE',
+        status: 'ACTIVE_VOTE',
+      },
+      select: { location: true },
+    }),
+  ]);
+
+  let pop = 0;
+  let rap = 0;
+  let rock = 0;
+
+  for (const v of votes) {
+    if (v.location === 'MIX_POP') pop++;
+    else if (v.location === 'MIX_RAP') rap++;
+    else if (v.location === 'MIX_ROCK') rock++;
+  }
+
+  return {
+    roundId,
+    pop,
+    rap,
+    rock,
+    total: pop + rap + rock,
+  };
+}
+
+// Katılımcıdan gelen türü oyla (Pop / Rap / Rock)
+export async function castMixVote(genre: string) {
+  if (!MIX_LOCATIONS.includes(genre)) {
+    return { error: 'Geçersiz müzik türü!' };
+  }
+
+  await prisma.post.create({
+    data: {
+      type: 'MIX_VOTE',
+      location: genre,
+      content: 'VOTE',
+      status: 'ACTIVE_VOTE',
+    },
+  });
+
+  revalidatePath('/dj');
+  revalidatePath('/parti');
+  revalidatePath('/admin');
+
+  const stats = await getMixVoteStats();
+  return { success: true, stats };
+}
+
+// Yeni oylama turu başlat (Mevcut oyları sıfırla)
+export async function resetMixVotes() {
+  await prisma.post.deleteMany({
+    where: { type: 'MIX_VOTE' },
+  });
+
+  const newRoundId = String(Date.now());
+  const existingRound = await prisma.post.findFirst({
+    where: { location: ROUND_LOCATION },
+  });
+
+  if (existingRound) {
+    await prisma.post.update({
+      where: { id: existingRound.id },
+      data: { content: newRoundId },
+    });
+  } else {
+    await prisma.post.create({
+      data: {
+        type: 'SYSTEM',
+        location: ROUND_LOCATION,
+        content: newRoundId,
+        status: 'COMPLETED',
+      },
+    });
+  }
+
+  revalidatePath('/dj');
+  revalidatePath('/parti');
+  revalidatePath('/admin');
+
+  return await getMixVoteStats();
+}
+
+// Bekleyen istek şarkıları ve mesajları getir
 export async function getPendingMessages() {
   return await prisma.post.findMany({
     where: {
-      location: { in: PARTY_LOCATIONS },
+      type: 'MIX_REQUEST',
+      location: { in: MIX_LOCATIONS },
       status: 'PENDING',
     },
     orderBy: { createdAt: 'asc' },
   });
 }
 
-// Şu an DJ ekranında yayında olan aktif itirafı getir
+// Şu an DJ ekranında yayında olan aktif istek şarkıyı getir
 export async function getActiveMessage() {
   return await prisma.post.findFirst({
     where: {
-      location: { in: PARTY_LOCATIONS },
+      type: 'MIX_REQUEST',
+      location: { in: MIX_LOCATIONS },
       status: 'APPROVED',
     },
     orderBy: { createdAt: 'desc' },
   });
 }
 
-// İtirafı onayla ve DJ ekranına fırlat
+// İstek şarkıyı onayla ve DJ ekranına gönder
 export async function approveMessage(id: string) {
   await prisma.post.updateMany({
     where: {
-      location: { in: PARTY_LOCATIONS },
+      type: 'MIX_REQUEST',
       status: 'APPROVED',
     },
     data: { status: 'COMPLETED' },
@@ -68,7 +171,7 @@ export async function approveMessage(id: string) {
   revalidatePath('/admin');
 }
 
-// Uygunsuz / boş mesajları sil
+// İstek şarkıyı sil
 export async function rejectMessage(id: string) {
   await prisma.post.delete({
     where: { id },
@@ -77,11 +180,11 @@ export async function rejectMessage(id: string) {
   revalidatePath('/admin');
 }
 
-// DJ ekranındaki aktif itirafı kaldır (Bekleme moduna dön)
+// DJ ekranındaki aktif istek şarkıyı kaldır
 export async function clearActiveMessage() {
   await prisma.post.updateMany({
     where: {
-      location: { in: PARTY_LOCATIONS },
+      type: 'MIX_REQUEST',
       status: 'APPROVED',
     },
     data: { status: 'COMPLETED' },
@@ -91,8 +194,8 @@ export async function clearActiveMessage() {
   revalidatePath('/admin');
 }
 
-// Yayına almadan önce yazım hatası / sansür düzenlemesi yap
-export async function updateMessage(id: string, content: string, location: string = 'PARTY_OVERHEARD') {
+// Yayına almadan önce yazım hatası / tür düzenlemesi yap
+export async function updateMessage(id: string, content: string, location: string = 'MIX_POP') {
   await prisma.post.update({
     where: { id },
     data: { content, location },
@@ -102,25 +205,25 @@ export async function updateMessage(id: string, content: string, location: strin
   revalidatePath('/dj');
 }
 
-// Katılımcı ekranından gönderilen itirafı kaydet
+// Katılımcı ekranından gönderilen istek şarkıyı kaydet
 export async function sendPartyMessage(formData: FormData) {
   try {
     const type = formData.get('type') as string;
     const content = formData.get('content') as string;
 
     if (!content || !content.trim()) {
-      return { error: 'İtiraf metni boş olamaz!' };
+      return { error: 'İstek şarkı veya mesaj alanı boş olamaz!' };
     }
 
-    if (content.trim().length > 300) {
-      return { error: 'İtirafın en fazla 300 karakter olabilir!' };
+    if (content.trim().length > 220) {
+      return { error: 'Mesajın en fazla 220 karakter olabilir!' };
     }
 
-    const targetLocation = type || 'PARTY_OVERHEARD';
+    const targetLocation = MIX_LOCATIONS.includes(type) ? type : 'MIX_POP';
 
     await prisma.post.create({
       data: {
-        type: 'PARTY_MODE',
+        type: 'MIX_REQUEST',
         content: content.trim(),
         location: targetLocation,
         status: 'PENDING',
@@ -129,16 +232,16 @@ export async function sendPartyMessage(formData: FormData) {
 
     return { success: true };
   } catch (error: any) {
-    console.error('İtiraf gönderilemedi:', error);
+    console.error('İstek gönderilemedi:', error);
     return { error: error.message || 'Veritabanı kayıt hatası oluştu.' };
   }
 }
 
-// Tüm parti itiraflarını veritabanından kalıcı olarak sil
+// Tüm istek şarkıları kalıcı olarak sil
 export async function deleteAllMessages() {
   await prisma.post.deleteMany({
     where: {
-      location: { in: PARTY_LOCATIONS },
+      type: 'MIX_REQUEST',
     },
   });
 

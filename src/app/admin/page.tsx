@@ -10,10 +10,12 @@ import {
   updateMessage,
   deleteAllMessages,
   verifyAdminPassword,
+  getMixVoteStats,
+  resetMixVotes,
 } from './actions';
 import {
   ShieldAlert,
-  Sparkles,
+  Music,
   Trash2,
   Send,
   RefreshCw,
@@ -31,9 +33,16 @@ import {
   LogOut,
   Film,
   Square,
+  RotateCcw,
 } from 'lucide-react';
 
-export default function AdminOverheardPage() {
+const GENRE_LABELS: Record<string, { label: string; badge: string }> = {
+  MIX_POP: { label: '🎤 TÜRKÇE POP', badge: 'bg-red-500/20 text-red-300 border-red-500/40' },
+  MIX_RAP: { label: '🎧 TÜRKÇE RAP', badge: 'bg-blue-500/20 text-blue-300 border-blue-500/40' },
+  MIX_ROCK: { label: '🔥 TÜRKÇE ROCK', badge: 'bg-orange-500/20 text-orange-300 border-orange-500/40' },
+};
+
+export default function AdminMixNightPage() {
   // Admin Şifre Kontrol State
   const [authChecked, setAuthChecked] = useState(false);
   const [isUnlocked, setIsUnlocked] = useState(false);
@@ -44,6 +53,7 @@ export default function AdminOverheardPage() {
   // Panel State
   const [pendingList, setPendingList] = useState<any[]>([]);
   const [activeMessage, setActiveMessage] = useState<any>(null);
+  const [voteStats, setVoteStats] = useState({ roundId: '1', pop: 0, rap: 0, rock: 0, total: 0 });
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -53,6 +63,7 @@ export default function AdminOverheardPage() {
   // Düzenleme State
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editContent, setEditContent] = useState<string>('');
+  const [editLocation, setEditLocation] = useState<string>('MIX_POP');
 
   // Fotoğraf Modu State
   const [showPhotoTools, setShowPhotoTools] = useState(false);
@@ -61,7 +72,7 @@ export default function AdminOverheardPage() {
 
   useEffect(() => {
     queueMicrotask(() => {
-      if (localStorage.getItem('overheard_admin_unlocked') === '1') {
+      if (localStorage.getItem('mix_admin_unlocked') === '1') {
         setIsUnlocked(true);
       }
       setAuthChecked(true);
@@ -78,7 +89,7 @@ export default function AdminOverheardPage() {
     try {
       const ok = await verifyAdminPassword(passwordInput);
       if (ok) {
-        localStorage.setItem('overheard_admin_unlocked', '1');
+        localStorage.setItem('mix_admin_unlocked', '1');
         setIsUnlocked(true);
         setPasswordInput('');
       } else {
@@ -92,7 +103,7 @@ export default function AdminOverheardPage() {
   };
 
   const handleLock = () => {
-    localStorage.removeItem('overheard_admin_unlocked');
+    localStorage.removeItem('mix_admin_unlocked');
     setIsUnlocked(false);
     setPasswordInput('');
   };
@@ -104,15 +115,17 @@ export default function AdminOverheardPage() {
 
   const fetchAll = async () => {
     try {
-      const [pending, active, photoRes, videoRes] = await Promise.all([
+      const [pending, active, stats, photoRes, videoRes] = await Promise.all([
         getPendingMessages(),
         getActiveMessage(),
+        getMixVoteStats(),
         fetch(`/api/photo?t=${Date.now()}`),
         fetch(`/api/video?t=${Date.now()}`),
       ]);
 
       setPendingList(pending || []);
       setActiveMessage(active || null);
+      setVoteStats(stats);
 
       const photoData = await photoRes.json();
       if (photoData) setIsPhotoActive(photoData.active);
@@ -130,6 +143,24 @@ export default function AdminOverheardPage() {
     const interval = setInterval(fetchAll, 2000);
     return () => clearInterval(interval);
   }, [isUnlocked]);
+
+  // Yeni Oylama Turu Başlat (Oyları Sıfırla)
+  const handleResetVotes = async () => {
+    if (!confirm('Mevcut Pop / Rap / Rock oyları sıfırlanıp yeni tur başlatılacak. Emin misin?')) {
+      return;
+    }
+    if (loading) return;
+    setLoading(true);
+    try {
+      const fresh = await resetMixVotes();
+      setVoteStats(fresh);
+      notify('🔄 Yeni Oylama Turu Başladı! Tüm masalar tekrar oy verebilir.');
+    } catch (e) {
+      notify('❌ Oylar sıfırlanamadı.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   // Intro Video Başlat / Durdur
   const handlePlayIntroVideo = async (loop: boolean) => {
@@ -174,7 +205,7 @@ export default function AdminOverheardPage() {
     try {
       await approveMessage(id);
       await fetchAll();
-      notify('✨ İtiraf DJ Ekranına Fırlatıldı!');
+      notify('🎶 İstek Şarkı DJ Ekranına Verildi!');
     } catch (e) {
       notify('❌ Onaylama hatası!');
     } finally {
@@ -188,7 +219,7 @@ export default function AdminOverheardPage() {
     try {
       await rejectMessage(id);
       await fetchAll();
-      notify('🗑️ İtiraf çöpe atıldı.');
+      notify('🗑️ İstek silindi.');
     } catch (e) {
       notify('❌ Silme hatası!');
     } finally {
@@ -202,7 +233,7 @@ export default function AdminOverheardPage() {
     try {
       await clearActiveMessage();
       await fetchAll();
-      notify('🧹 DJ ekranı temizlendi (Bekleme moduna geçildi).');
+      notify('🧹 DJ ekranındaki yazı kaldırıldı.');
     } catch (e) {
       notify('❌ Ekran temizlenemedi.');
     } finally {
@@ -211,7 +242,7 @@ export default function AdminOverheardPage() {
   };
 
   const handleDeleteAll = async () => {
-    if (!confirm('DİKKAT! Kuyruktaki ve yayındaki TÜM itiraflar kalıcı olarak silinecek. Emin misin?')) {
+    if (!confirm('DİKKAT! Kuyruktaki ve yayındaki TÜM istek şarkılar kalıcı silinecek. Emin misin?')) {
       return;
     }
     if (loading) return;
@@ -220,7 +251,7 @@ export default function AdminOverheardPage() {
       await deleteAllMessages();
       setEditingId(null);
       await fetchAll();
-      notify('💥 Tüm itiraflar kalıcı olarak silindi!');
+      notify('💥 Tüm istek şarkılar silindi!');
     } catch (e) {
       notify('❌ Toplu silme sırasında hata oluştu.');
     } finally {
@@ -231,16 +262,17 @@ export default function AdminOverheardPage() {
   const startEditing = (item: any) => {
     setEditingId(item.id);
     setEditContent(item.content);
+    setEditLocation(item.location || 'MIX_POP');
   };
 
   const saveEdit = async (id: string) => {
     if (!editContent.trim()) return;
     setLoading(true);
     try {
-      await updateMessage(id, editContent.trim(), 'PARTY_OVERHEARD');
+      await updateMessage(id, editContent.trim(), editLocation);
       setEditingId(null);
       await fetchAll();
-      notify('✏️ İtiraf düzenlendi.');
+      notify('✏️ İstek düzenlendi.');
     } catch (e) {
       notify('❌ Düzenleme kaydedilemedi.');
     } finally {
@@ -286,7 +318,7 @@ export default function AdminOverheardPage() {
       });
       setIsPhotoActive(false);
       setSelectedImage(null);
-      notify('🔙 İtiraf Ekranına Geri Dönüldü!');
+      notify('🔙 Sahne Ekranına Geri Dönüldü!');
     } catch (e) {
       notify('❌ Hata oluştu.');
     } finally {
@@ -295,34 +327,35 @@ export default function AdminOverheardPage() {
   };
 
   if (!authChecked) {
-    return <main className="min-h-screen bg-[#02040a]" />;
+    return <main className="min-h-screen bg-[#040308]" />;
   }
 
   // ADMİN ŞİFRE GİRİŞ EKRANI
   if (!isUnlocked) {
     return (
-      <main className="min-h-screen bg-[#02040a] text-white flex flex-col items-center justify-center p-5 relative overflow-hidden select-none">
+      <main className="min-h-screen bg-[#040308] text-white flex flex-col items-center justify-center p-5 relative overflow-hidden select-none">
         <div
           className="fixed inset-0 pointer-events-none"
           style={{
-            background: 'radial-gradient(circle at 50% 25%, rgba(37, 99, 235, 0.25) 0%, rgba(2, 4, 10, 1) 65%)',
+            background:
+              'radial-gradient(circle at 25% 20%, rgba(239, 68, 68, 0.25) 0%, transparent 50%), radial-gradient(circle at 75% 20%, rgba(59, 130, 246, 0.25) 0%, rgba(4, 3, 8, 1) 70%)',
           }}
         />
 
-        <div className="w-full max-w-[400px] bg-[#060a14]/95 backdrop-blur-2xl border border-blue-500/25 rounded-[2.5rem] p-7 md:p-8 shadow-2xl relative z-10 text-center">
-          <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-400">
+        <div className="w-full max-w-[400px] bg-[#0a0812]/95 backdrop-blur-2xl border border-white/15 rounded-[2.5rem] p-7 md:p-8 shadow-2xl relative z-10 text-center">
+          <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-red-500/15 border border-red-500/30 flex items-center justify-center text-red-400">
             <ShieldAlert size={32} />
           </div>
 
-          <div className="inline-flex items-center gap-1.5 text-[10px] font-black tracking-[0.25em] text-blue-400 uppercase mb-1.5">
-            <Lock size={11} /> YETKİLİ KONTROL PANELİ
+          <div className="inline-flex items-center gap-1.5 text-[10px] font-black tracking-[0.25em] text-amber-400 uppercase mb-1.5">
+            <Lock size={11} /> CHERRY MOOD × OFFDAY
           </div>
 
           <h1 className="text-xl md:text-2xl font-black tracking-wider text-white uppercase mb-2">
-            OVERHEARD MODERASYONU
+            TÜRKÇE MIX NIGHT PANEL
           </h1>
           <p className="text-xs text-gray-400 mb-6">
-            Sahne ekranını yönetmek için admin şifresini gir.
+            DJ Turgay Özdemir sahne kontrolü için şifreyi gir.
           </p>
 
           <form onSubmit={handleUnlock} className="space-y-4">
@@ -337,7 +370,7 @@ export default function AdminOverheardPage() {
                 onChange={(e) => setPasswordInput(e.target.value)}
                 placeholder="Admin şifresi..."
                 autoComplete="off"
-                className="w-full rounded-2xl bg-black/70 border border-white/15 focus:border-blue-500 pl-11 pr-4 py-4 text-sm font-bold text-white placeholder-gray-600 outline-none transition-all text-center tracking-widest"
+                className="w-full rounded-2xl bg-black/70 border border-white/15 focus:border-red-500 pl-11 pr-4 py-4 text-sm font-bold text-white placeholder-gray-600 outline-none transition-all text-center tracking-widest"
               />
             </div>
 
@@ -350,7 +383,7 @@ export default function AdminOverheardPage() {
             <button
               type="submit"
               disabled={authLoading || !passwordInput.trim()}
-              className="w-full py-4 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-500 disabled:opacity-35 text-white font-black text-xs tracking-[0.2em] uppercase flex items-center justify-center gap-2 shadow-lg transition-all active:scale-95 cursor-pointer"
+              className="w-full py-4 rounded-2xl bg-gradient-to-r from-red-600 via-orange-500 to-blue-600 disabled:opacity-35 text-white font-black text-xs tracking-[0.2em] uppercase flex items-center justify-center gap-2 shadow-lg transition-all active:scale-95 cursor-pointer"
             >
               <span>{authLoading ? 'DOĞRULANIYOR...' : 'PANELİ AÇ'}</span>
               <ArrowRight size={16} />
@@ -361,22 +394,25 @@ export default function AdminOverheardPage() {
     );
   }
 
-  // ADMİN MODERASYON PANELİ
+  const getPct = (val: number) => (voteStats.total === 0 ? 0 : Math.round((val / voteStats.total) * 100));
+
+  // ADMİN MODERASYON & DJ KONTROL PANELİ
   return (
-    <main className="min-h-screen bg-[#02040a] text-white p-4 md:p-8 flex flex-col items-center relative overflow-x-hidden select-none">
-      <div className="w-full max-w-[650px] bg-[#060a14]/95 backdrop-blur-2xl border border-blue-500/20 rounded-[2.5rem] p-5 md:p-8 shadow-2xl relative z-10">
+    <main className="min-h-screen bg-[#040308] text-white p-4 md:p-8 flex flex-col items-center relative overflow-x-hidden select-none">
+      <div className="w-full max-w-[650px] bg-[#0a0812]/95 backdrop-blur-2xl border border-white/15 rounded-[2.5rem] p-5 md:p-8 shadow-2xl relative z-10">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/10 pb-5 mb-6">
           <div className="flex items-center gap-3">
-            <div className="p-3 bg-blue-500/15 border border-blue-500/30 rounded-2xl text-blue-400">
-              <ShieldAlert size={24} />
+            <div className="p-3 bg-red-500/15 border border-red-500/30 rounded-2xl text-red-400">
+              <Music size={24} />
             </div>
             <div>
               <h1 className="text-lg md:text-2xl font-black tracking-wider text-white">
-                OVERHEARD MODERASYONU
+                TÜRKÇE MIX NIGHT
               </h1>
               <p className="text-xs text-gray-400 font-medium">
-                Onay Bekleyen: <span className="text-blue-400 font-black">{pendingList.length}</span>
+                DJ Turgay Özdemir • Bekleyen İstek:{' '}
+                <span className="text-amber-400 font-black">{pendingList.length}</span>
               </p>
             </div>
           </div>
@@ -400,10 +436,46 @@ export default function AdminOverheardPage() {
         </div>
 
         {msg && (
-          <div className="mb-5 p-3 rounded-xl bg-blue-500/20 border border-blue-500/40 text-center text-xs font-black text-blue-200 animate-pulse">
+          <div className="mb-5 p-3 rounded-xl bg-amber-500/20 border border-amber-500/40 text-center text-xs font-black text-amber-200 animate-pulse">
             {msg}
           </div>
         )}
+
+        {/* 📊 CANLI POP / RAP / ROCK OYLAMA DURUMU & TUR SIFIRLAMA */}
+        <div className="mb-6 p-5 rounded-3xl bg-white/[0.03] border border-white/15">
+          <div className="flex items-center justify-between mb-3.5">
+            <span className="text-[10px] font-black tracking-[0.2em] text-amber-400 uppercase">
+              CANLI TÜR OYLAMASI ({voteStats.total} OY)
+            </span>
+            <button
+              onClick={handleResetVotes}
+              disabled={loading}
+              className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-300 text-[10px] font-black tracking-wider uppercase flex items-center gap-1.5 transition-all cursor-pointer"
+            >
+              <RotateCcw size={12} /> YENİ OYLAMA TURU BAŞLAT
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5 text-center">
+            <div className="p-3 rounded-2xl bg-red-500/15 border border-red-500/35">
+              <span className="text-[10px] font-black text-red-300 block">TÜRKÇE POP</span>
+              <span className="text-2xl font-black text-white">%{getPct(voteStats.pop)}</span>
+              <span className="text-[10px] text-white/50 block font-mono">{voteStats.pop} oy</span>
+            </div>
+
+            <div className="p-3 rounded-2xl bg-blue-500/15 border border-blue-500/35">
+              <span className="text-[10px] font-black text-blue-300 block">TÜRKÇE RAP</span>
+              <span className="text-2xl font-black text-white">%{getPct(voteStats.rap)}</span>
+              <span className="text-[10px] text-white/50 block font-mono">{voteStats.rap} oy</span>
+            </div>
+
+            <div className="p-3 rounded-2xl bg-orange-500/15 border border-orange-500/35">
+              <span className="text-[10px] font-black text-orange-300 block">TÜRKÇE ROCK</span>
+              <span className="text-2xl font-black text-white">%{getPct(voteStats.rock)}</span>
+              <span className="text-[10px] text-white/50 block font-mono">{voteStats.rock} oy</span>
+            </div>
+          </div>
+        </div>
 
         {/* 🎬 INTRO / LOOP VİDEO TAM EKRAN KONTROLÜ */}
         <div className="mb-6">
@@ -420,14 +492,14 @@ export default function AdminOverheardPage() {
               <button
                 onClick={() => handlePlayIntroVideo(false)}
                 disabled={loading}
-                className="py-4 px-3 rounded-2xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-black text-[11px] tracking-[0.15em] uppercase flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(6,182,212,0.25)] transition-all active:scale-95 cursor-pointer"
+                className="py-4 px-3 rounded-2xl bg-gradient-to-r from-orange-600 to-red-600 hover:from-orange-500 hover:to-red-500 text-white font-black text-[11px] tracking-[0.15em] uppercase flex items-center justify-center gap-2 shadow-lg transition-all active:scale-95 cursor-pointer"
               >
                 <Film size={16} /> INTRO (1 KEZ)
               </button>
               <button
                 onClick={() => handlePlayIntroVideo(true)}
                 disabled={loading}
-                className="py-4 px-3 rounded-2xl bg-gradient-to-r from-blue-700 to-indigo-600 hover:from-blue-600 hover:to-indigo-500 text-white font-black text-[11px] tracking-[0.15em] uppercase flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(37,99,235,0.3)] transition-all active:scale-95 cursor-pointer"
+                className="py-4 px-3 rounded-2xl bg-gradient-to-r from-blue-700 to-indigo-600 hover:from-blue-600 hover:to-indigo-500 text-white font-black text-[11px] tracking-[0.15em] uppercase flex items-center justify-center gap-2 shadow-lg transition-all active:scale-95 cursor-pointer"
               >
                 <RefreshCw size={16} /> SÜREKLİ LOOP
               </button>
@@ -435,11 +507,11 @@ export default function AdminOverheardPage() {
           )}
         </div>
 
-        {/* ŞU AN DEV EKRANDA YAYINDA OLAN İTİRAF */}
-        <div className="mb-7 p-5 rounded-3xl bg-gradient-to-br from-blue-950/50 to-black border border-blue-500/40 shadow-[0_0_30px_rgba(37,99,235,0.18)]">
+        {/* ŞU AN DEV EKRANDA YAYINDA OLAN İSTEK */}
+        <div className="mb-7 p-5 rounded-3xl bg-gradient-to-br from-red-950/40 via-black to-blue-950/40 border border-white/20">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-[10px] font-black tracking-[0.2em] text-blue-400 uppercase flex items-center gap-1.5">
-              <Sparkles size={14} className="animate-pulse" /> ŞU AN DJ EKRANINDA YAYINDA
+            <span className="text-[10px] font-black tracking-[0.2em] text-amber-400 uppercase flex items-center gap-1.5">
+              <Music size={14} className="animate-pulse" /> ŞU AN DJ EKRANINDA YAYINDA
             </span>
             {activeMessage && (
               <button
@@ -447,15 +519,19 @@ export default function AdminOverheardPage() {
                 disabled={loading}
                 className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-red-600 text-white text-[10px] font-black tracking-wider uppercase flex items-center gap-1 transition-all cursor-pointer"
               >
-                <EyeOff size={12} /> EKRANI TEMİZLE
+                <EyeOff size={12} /> EKRANDAN KALDIR
               </button>
             )}
           </div>
 
           {activeMessage ? (
             <div>
-              <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black border mb-2 bg-blue-500/20 text-blue-300 border-blue-500/40">
-                ✨ ANONİM İTİRAF
+              <span
+                className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black border mb-2 ${
+                  GENRE_LABELS[activeMessage.location]?.badge || 'bg-red-500/20 text-red-300 border-red-500/40'
+                }`}
+              >
+                {GENRE_LABELS[activeMessage.location]?.label || '🎶 İSTEK'}
               </span>
               <p className="text-base md:text-lg font-bold text-white leading-snug break-words">
                 “{activeMessage.content}”
@@ -463,34 +539,35 @@ export default function AdminOverheardPage() {
             </div>
           ) : (
             <p className="text-xs text-gray-500 italic py-2">
-              Şu an ekranda aktif bir itiraf yok. Aşağıdaki kuyruktan birini seçip ekrana fırlat!
+              Şu an ekranda öne çıkarılan bir istek şarkı yok. Aşağıdan onaylayıp ekrana gönderebilirsin.
             </p>
           )}
         </div>
 
-        {/* ONAY BEKLEYEN İTİRAFLAR LİSTESİ */}
+        {/* ONAY BEKLEYEN İSTEK ŞARKILAR LİSTESİ */}
         <div className="mb-8">
           <h2 className="text-xs font-black tracking-[0.2em] text-gray-400 uppercase mb-3">
-            Onay Bekleyen İtiraflar ({pendingList.length})
+            Bekleyen İstek Şarkılar & Mesajlar ({pendingList.length})
           </h2>
 
           {pendingList.length === 0 ? (
             <div className="p-8 rounded-3xl border border-dashed border-white/15 text-center text-gray-500 text-xs">
-              Henüz yeni itiraf düşmedi. Katılımcılar gönderdikçe burada sıralanacak...
+              Henüz yeni istek şarkı gelmedi. Masalardan istekler düştükçe burada sıralanacak...
             </div>
           ) : (
             <div className="space-y-3.5 max-h-[55vh] overflow-y-auto pr-1">
               {pendingList.map((item) => {
+                const genreInfo = GENRE_LABELS[item.location] || GENRE_LABELS.MIX_POP;
                 const isEditing = editingId === item.id;
 
                 return (
                   <div
                     key={item.id}
-                    className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 hover:border-blue-500/30 transition-all"
+                    className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 hover:border-white/25 transition-all"
                   >
                     <div className="flex items-center justify-between gap-2 mb-2.5">
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black border bg-blue-500/15 text-blue-300 border-blue-500/35">
-                        ✨ ANONİM İTİRAF
+                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${genreInfo.badge}`}>
+                        {genreInfo.label}
                       </span>
                       <span className="text-[10px] text-gray-500 font-mono">
                         {new Date(item.createdAt).toLocaleTimeString('tr-TR', {
@@ -502,11 +579,20 @@ export default function AdminOverheardPage() {
 
                     {isEditing ? (
                       <div className="space-y-2.5 mb-3">
+                        <select
+                          value={editLocation}
+                          onChange={(e) => setEditLocation(e.target.value)}
+                          className="w-full p-2 rounded-xl bg-black border border-white/20 text-xs text-white outline-none"
+                        >
+                          <option value="MIX_POP">🎤 Türkçe Pop</option>
+                          <option value="MIX_RAP">🎧 Türkçe Rap</option>
+                          <option value="MIX_ROCK">🔥 Türkçe Rock</option>
+                        </select>
                         <textarea
                           rows={3}
                           value={editContent}
                           onChange={(e) => setEditContent(e.target.value)}
-                          className="w-full p-3 rounded-xl bg-black border border-blue-500/40 text-sm text-white outline-none resize-none"
+                          className="w-full p-3 rounded-xl bg-black border border-amber-500/40 text-sm text-white outline-none resize-none"
                         />
                         <div className="flex gap-2">
                           <button
@@ -534,7 +620,7 @@ export default function AdminOverheardPage() {
                         <button
                           onClick={() => handleApprove(item.id)}
                           disabled={loading}
-                          className="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black text-xs tracking-wider uppercase flex items-center justify-center gap-1.5 shadow-lg active:scale-95 transition-all cursor-pointer"
+                          className="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-red-600 via-orange-500 to-blue-600 text-white font-black text-xs tracking-wider uppercase flex items-center justify-center gap-1.5 shadow-lg active:scale-95 transition-all cursor-pointer"
                         >
                           <Send size={14} /> DJ EKRANINA VER
                         </button>
@@ -542,7 +628,7 @@ export default function AdminOverheardPage() {
                         <button
                           onClick={() => startEditing(item)}
                           disabled={loading}
-                          title="Sansürle / Düzenle"
+                          title="Düzenle"
                           className="p-2.5 rounded-xl bg-white/5 hover:bg-amber-500/20 border border-white/10 text-amber-300 transition-all cursor-pointer"
                         >
                           <Edit3 size={16} />
@@ -551,7 +637,7 @@ export default function AdminOverheardPage() {
                         <button
                           onClick={() => handleReject(item.id)}
                           disabled={loading}
-                          title="Çöpe At"
+                          title="Sil"
                           className="p-2.5 rounded-xl bg-white/5 hover:bg-red-500/20 border border-white/10 text-red-400 transition-all cursor-pointer"
                         >
                           <Trash2 size={16} />
@@ -572,7 +658,7 @@ export default function AdminOverheardPage() {
             className="w-full flex items-center justify-between p-3 rounded-2xl bg-white/5 hover:bg-white/10 text-xs font-black tracking-wider text-gray-300 uppercase cursor-pointer"
           >
             <span className="flex items-center gap-2">
-              <Camera size={16} className="text-cyan-400" /> Canlı Fotoğraf Modu (Opsiyonel)
+              <Camera size={16} className="text-amber-400" /> Canlı Fotoğraf Modu (Opsiyonel)
             </span>
             {showPhotoTools ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
           </button>
@@ -585,12 +671,12 @@ export default function AdminOverheardPage() {
                   disabled={loading}
                   className="w-full py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-black text-xs tracking-wider flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <X size={16} /> FOTOĞRAFI KAPAT ➔ İTİRAFLARA DÖN
+                  <X size={16} /> FOTOĞRAFI KAPAT ➔ SAHNEYE DÖN
                 </button>
               ) : (
                 <>
-                  <label className="flex items-center justify-center gap-2 p-3 border border-dashed border-white/20 rounded-xl cursor-pointer hover:border-cyan-400/50 text-gray-300">
-                    <ImageIcon size={18} className="text-cyan-400" />
+                  <label className="flex items-center justify-center gap-2 p-3 border border-dashed border-white/20 rounded-xl cursor-pointer hover:border-amber-400/50 text-gray-300">
+                    <ImageIcon size={18} className="text-amber-400" />
                     <span className="text-xs font-bold">
                       {selectedImage ? 'Başka Fotoğraf Seç' : 'Galeriden Fotoğraf Seç'}
                     </span>
@@ -600,7 +686,7 @@ export default function AdminOverheardPage() {
                     <button
                       onClick={handleShowPhotoOnScreen}
                       disabled={loading}
-                      className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+                      className="w-full py-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-black text-xs tracking-wider flex items-center justify-center gap-2 cursor-pointer"
                     >
                       <Camera size={16} /> FOTOĞRAFI EKRANA VER
                     </button>
@@ -611,13 +697,13 @@ export default function AdminOverheardPage() {
           )}
         </div>
 
-        {/* TÜM İTİRAFLARI KALICI SİL BUTONU */}
+        {/* TÜM İSTEKLERİ KALICI SİL BUTONU */}
         <button
           onClick={handleDeleteAll}
           disabled={loading}
           className="w-full py-3.5 rounded-2xl bg-red-600/15 hover:bg-red-600 border border-red-500/40 text-red-400 hover:text-white font-black text-xs tracking-[0.2em] uppercase flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer"
         >
-          <Trash2 size={16} /> TÜM İTİRAFLARI SİL
+          <Trash2 size={16} /> TÜM İSTEKLERİ SİL
         </button>
       </div>
     </main>
