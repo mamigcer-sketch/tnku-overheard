@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import Image from 'next/image';
 import {
   sendPartyMessage,
@@ -63,6 +63,7 @@ export default function TurkceMixNightPartyPage() {
   const [stats, setStats] = useState({ roundId: '1', pop: 0, rap: 0, rock: 0, total: 0 });
   const [votedGenre, setVotedGenre] = useState<string | null>(null);
   const [voting, setVoting] = useState(false);
+  const voterIdRef = useRef<string>('');
 
   // İstek Şarkı Form State
   const [selectedGenre, setSelectedGenre] = useState<string>('MIX_POP');
@@ -73,6 +74,20 @@ export default function TurkceMixNightPartyPage() {
 
   // Uçuşan Emojiler
   const [flyingEmojis, setFlyingEmojis] = useState<{ id: number; emoji: string; left: number }[]>([]);
+
+  const getOrCreateVoterId = () => {
+    if (voterIdRef.current) return voterIdRef.current;
+    if (typeof window !== 'undefined') {
+      let id = localStorage.getItem('mix_voter_id');
+      if (!id) {
+        id = `v_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        localStorage.setItem('mix_voter_id', id);
+      }
+      voterIdRef.current = id;
+      return id;
+    }
+    return '';
+  };
 
   const syncVotes = async () => {
     try {
@@ -93,25 +108,31 @@ export default function TurkceMixNightPartyPage() {
   };
 
   useEffect(() => {
+    getOrCreateVoterId();
     syncVotes();
     const interval = setInterval(syncVotes, 2500);
     return () => clearInterval(interval);
   }, []);
 
   const handleVote = async (genreId: string) => {
-    if (voting || votedGenre) return;
+    if (voting || votedGenre === genreId) return;
     setVoting(true);
+
+    const previousGenre = votedGenre;
+    setVotedGenre(genreId);
+
     try {
-      const res = await castMixVote(genreId);
+      const voterId = getOrCreateVoterId();
+      const res = await castMixVote(genreId, voterId);
       if (res?.stats) {
         setStats(res.stats);
-        setVotedGenre(genreId);
         if (typeof window !== 'undefined') {
           localStorage.setItem('mix_voted_round', res.stats.roundId);
           localStorage.setItem('mix_voted_genre', genreId);
         }
       }
     } catch (e) {
+      setVotedGenre(previousGenre);
       console.error('Oy verme hatası:', e);
     } finally {
       setVoting(false);
@@ -246,13 +267,11 @@ export default function TurkceMixNightPartyPage() {
                 <button
                   key={genre.id}
                   type="button"
-                  disabled={voting || Boolean(votedGenre)}
+                  disabled={voting || isMyVote}
                   onClick={() => handleVote(genre.id)}
                   className={`w-full relative overflow-hidden px-4 py-3.5 rounded-2xl border transition-all duration-300 ${
                     isMyVote
                       ? genre.activeCard
-                      : votedGenre
-                      ? 'border-white/[0.06] bg-white/[0.015] opacity-75'
                       : 'border-white/[0.09] bg-white/[0.03] hover:border-white/25 hover:bg-white/[0.05] active:scale-[0.98] cursor-pointer'
                   }`}
                 >

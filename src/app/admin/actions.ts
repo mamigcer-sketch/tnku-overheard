@@ -1,7 +1,7 @@
 'use server';
 
 import prisma from '@/lib/prisma';
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, unstable_noStore as noStore } from 'next/cache';
 
 const MIX_LOCATIONS = ['MIX_POP', 'MIX_RAP', 'MIX_ROCK'];
 const ROUND_LOCATION = 'MIX_VOTE_ROUND';
@@ -14,6 +14,7 @@ export async function verifyAdminPassword(password: string) {
 
 // Aktif oylama turu ID'sini getir
 async function getCurrentRoundId(): Promise<string> {
+  noStore();
   const roundRecord = await prisma.post.findFirst({
     where: { location: ROUND_LOCATION },
     orderBy: { createdAt: 'desc' },
@@ -38,6 +39,7 @@ async function getCurrentRoundId(): Promise<string> {
 
 // Canlı Pop / Rap / Rock oy durumunu getir
 export async function getMixVoteStats() {
+  noStore();
   const [roundId, votes] = await Promise.all([
     getCurrentRoundId(),
     prisma.post.findMany({
@@ -68,20 +70,50 @@ export async function getMixVoteStats() {
   };
 }
 
-// Katılımcıdan gelen türü oyla (Pop / Rap / Rock)
-export async function castMixVote(genre: string) {
+// Katılımcıdan gelen türü oyla veya mevcut oyunu değiştir
+export async function castMixVote(genre: string, voterId?: string) {
   if (!MIX_LOCATIONS.includes(genre)) {
     return { error: 'Geçersiz müzik türü!' };
   }
 
-  await prisma.post.create({
-    data: {
-      type: 'MIX_VOTE',
-      location: genre,
-      content: 'VOTE',
-      status: 'ACTIVE_VOTE',
-    },
-  });
+  const cleanVoterId = (voterId || '').trim();
+
+  if (cleanVoterId) {
+    const existingVote = await prisma.post.findFirst({
+      where: {
+        type: 'MIX_VOTE',
+        status: 'ACTIVE_VOTE',
+        content: cleanVoterId,
+      },
+    });
+
+    if (existingVote) {
+      if (existingVote.location !== genre) {
+        await prisma.post.update({
+          where: { id: existingVote.id },
+          data: { location: genre },
+        });
+      }
+    } else {
+      await prisma.post.create({
+        data: {
+          type: 'MIX_VOTE',
+          location: genre,
+          content: cleanVoterId,
+          status: 'ACTIVE_VOTE',
+        },
+      });
+    }
+  } else {
+    await prisma.post.create({
+      data: {
+        type: 'MIX_VOTE',
+        location: genre,
+        content: 'VOTE',
+        status: 'ACTIVE_VOTE',
+      },
+    });
+  }
 
   revalidatePath('/dj');
   revalidatePath('/parti');
@@ -89,6 +121,30 @@ export async function castMixVote(genre: string) {
 
   const stats = await getMixVoteStats();
   return { success: true, stats };
+}
+
+// Admin panelinden manuel toplu/tekli oy ekle
+export async function addAdminMixVotes(genre: string, amount: number = 1) {
+  if (!MIX_LOCATIONS.includes(genre)) {
+    return { error: 'Geçersiz müzik türü!' };
+  }
+
+  const safeCount = Math.min(Math.max(1, Math.floor(amount)), 50);
+
+  await prisma.post.createMany({
+    data: Array.from({ length: safeCount }, () => ({
+      type: 'MIX_VOTE',
+      location: genre,
+      content: 'ADMIN_BOOST',
+      status: 'ACTIVE_VOTE',
+    })),
+  });
+
+  revalidatePath('/dj');
+  revalidatePath('/parti');
+  revalidatePath('/admin');
+
+  return await getMixVoteStats();
 }
 
 // Yeni oylama turu başlat (Mevcut oyları sıfırla)
@@ -127,10 +183,10 @@ export async function resetMixVotes() {
 
 // Bekleyen istek şarkıları ve mesajları getir
 export async function getPendingMessages() {
+  noStore();
   return await prisma.post.findMany({
     where: {
       type: 'MIX_REQUEST',
-      location: { in: MIX_LOCATIONS },
       status: 'PENDING',
     },
     orderBy: { createdAt: 'asc' },
@@ -139,10 +195,10 @@ export async function getPendingMessages() {
 
 // Şu an DJ ekranında yayında olan aktif istek şarkıyı getir
 export async function getActiveMessage() {
+  noStore();
   return await prisma.post.findFirst({
     where: {
       type: 'MIX_REQUEST',
-      location: { in: MIX_LOCATIONS },
       status: 'APPROVED',
     },
     orderBy: { createdAt: 'desc' },
