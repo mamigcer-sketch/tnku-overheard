@@ -699,7 +699,7 @@ export default function DjTurkceMixNightScreen() {
 
       {/* ALT BİLGİ ŞERİDİ */}
       <footer className="relative z-10 flex items-center justify-between text-white/35 font-black tracking-[0.35em] text-[10px] md:text-xs uppercase">
-        <span>CHERRY MOOD • SÜLEYMANPAŞA / TEKİRDAĞ</span>
+        <span>CHERRY MOOD • OVERHEARD</span>
         <span className="flex items-center gap-2">
           <Music size={13} className="text-red-400" /> DJ TURGAY ÖZDEMİR • OFFDAY ORGANİZASYON
         </span>
