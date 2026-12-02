@@ -35,6 +35,7 @@ import {
   Film,
   Square,
   RotateCcw,
+  Plus,
 } from 'lucide-react';
 
 const GENRE_LABELS: Record<string, { label: string; badge: string }> = {
@@ -56,6 +57,7 @@ export default function AdminMixNightPage() {
   const [activeMessage, setActiveMessage] = useState<any>(null);
   const [voteStats, setVoteStats] = useState({ roundId: '1', pop: 0, rap: 0, rock: 0, total: 0 });
   const [loading, setLoading] = useState(false);
+  const [voteAdding, setVoteAdding] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
   // Intro Video State
@@ -145,21 +147,23 @@ export default function AdminMixNightPage() {
     return () => clearInterval(interval);
   }, [isUnlocked]);
 
-  // Manuel Oy Ekleme (+1 / +5)
+  // Manuel Oy Ekleme (+1 / +5 / +10)
   const handleAddVotes = async (genre: 'MIX_POP' | 'MIX_RAP' | 'MIX_ROCK', amount: number) => {
-    if (loading) return;
-    setLoading(true);
+    if (voteAdding) return;
+    setVoteAdding(`${genre}_${amount}`);
     try {
-      const updated = await addAdminMixVotes(genre, amount);
-      if (updated && 'total' in updated) {
-        setVoteStats(updated);
-        const label = genre === 'MIX_POP' ? 'Pop' : genre === 'MIX_RAP' ? 'Rap' : 'Rock';
-        notify(`➕ ${label} kategorisine +${amount} oy eklendi!`);
+      const res = await addAdminMixVotes(genre, amount);
+      if (res?.stats) {
+        setVoteStats(res.stats);
+        const label = genre === 'MIX_POP' ? 'Türkçe Pop' : genre === 'MIX_RAP' ? 'Türkçe Rap' : 'Türkçe Rock';
+        notify(`✅ ${label} için +${amount} oy eklendi!`);
+      } else if (res?.error) {
+        notify(`❌ ${res.error}`);
       }
     } catch {
-      notify('❌ Oy eklenemedi.');
+      notify('❌ Oy eklenemedi, bağlantıyı kontrol et.');
     } finally {
-      setLoading(false);
+      setVoteAdding(null);
     }
   };
 
@@ -415,6 +419,36 @@ export default function AdminMixNightPage() {
 
   const getPct = (val: number) => (voteStats.total === 0 ? 0 : Math.round((val / voteStats.total) * 100));
 
+  const voteControls = [
+    {
+      id: 'MIX_POP' as const,
+      title: '🎤 TÜRKÇE POP',
+      count: voteStats.pop,
+      pct: getPct(voteStats.pop),
+      boxBg: 'bg-red-500/12 border-red-500/35',
+      titleColor: 'text-red-300',
+      btnBg: 'bg-red-600/80 hover:bg-red-500 border-red-400/40',
+    },
+    {
+      id: 'MIX_RAP' as const,
+      title: '🎧 TÜRKÇE RAP',
+      count: voteStats.rap,
+      pct: getPct(voteStats.rap),
+      boxBg: 'bg-blue-500/12 border-blue-500/35',
+      titleColor: 'text-blue-300',
+      btnBg: 'bg-blue-600/80 hover:bg-blue-500 border-blue-400/40',
+    },
+    {
+      id: 'MIX_ROCK' as const,
+      title: '🔥 TÜRKÇE ROCK',
+      count: voteStats.rock,
+      pct: getPct(voteStats.rock),
+      boxBg: 'bg-orange-500/12 border-orange-500/35',
+      titleColor: 'text-orange-300',
+      btnBg: 'bg-orange-600/80 hover:bg-orange-500 border-orange-400/40',
+    },
+  ];
+
   // ADMİN MODERASYON & DJ KONTROL PANELİ
   return (
     <main className="min-h-screen bg-[#040308] text-white p-4 md:p-8 flex flex-col items-center relative overflow-x-hidden select-none">
@@ -460,96 +494,65 @@ export default function AdminMixNightPage() {
           </div>
         )}
 
-        {/* 📊 CANLI POP / RAP / ROCK OYLAMA DURUMU + MANUEL OY EKLEME + TUR SIFIRLAMA */}
+        {/* 📊 CANLI OYLAMA DURUMU & MANUEL OY EKLEME */}
         <div className="mb-6 p-5 rounded-3xl bg-white/[0.03] border border-white/15">
-          <div className="flex items-center justify-between mb-3.5">
-            <span className="text-[10px] font-black tracking-[0.2em] text-amber-400 uppercase">
-              CANLI TÜR OYLAMASI ({voteStats.total} OY)
-            </span>
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <span className="text-[11px] font-black tracking-[0.2em] text-amber-400 uppercase block">
+                CANLI OYLAMA & OY EKLEME
+              </span>
+              <span className="text-[11px] text-white/45 font-bold">
+                Toplam {voteStats.total} oy • Butonlara basarak anında oy basabilirsin
+              </span>
+            </div>
             <button
               onClick={handleResetVotes}
               disabled={loading}
-              className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-300 text-[10px] font-black tracking-wider uppercase flex items-center gap-1.5 transition-all cursor-pointer"
+              className="px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-300 text-[10px] font-black tracking-wider uppercase flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
             >
-              <RotateCcw size={12} /> YENİ TUR BAŞLAT
+              <RotateCcw size={12} /> YENİ TUR
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5 text-center">
-            {/* POP */}
-            <div className="p-3 rounded-2xl bg-red-500/15 border border-red-500/35 flex flex-col justify-between">
-              <div>
-                <span className="text-[10px] font-black text-red-300 block">TÜRKÇE POP</span>
-                <span className="text-2xl font-black text-white">%{getPct(voteStats.pop)}</span>
-                <span className="text-[10px] text-white/50 block font-mono mb-2.5">{voteStats.pop} oy</span>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  onClick={() => handleAddVotes('MIX_POP', 1)}
-                  disabled={loading}
-                  className="py-1.5 rounded-lg bg-red-500/25 hover:bg-red-500/45 border border-red-400/30 text-[11px] font-black text-red-200 active:scale-95 transition-all cursor-pointer"
-                >
-                  +1
-                </button>
-                <button
-                  onClick={() => handleAddVotes('MIX_POP', 5)}
-                  disabled={loading}
-                  className="py-1.5 rounded-lg bg-red-600/40 hover:bg-red-600/65 border border-red-400/40 text-[11px] font-black text-white active:scale-95 transition-all cursor-pointer"
-                >
-                  +5
-                </button>
-              </div>
-            </div>
+          <div className="space-y-2.5">
+            {voteControls.map((item) => (
+              <div
+                key={item.id}
+                className={`p-3.5 rounded-2xl border ${item.boxBg} flex items-center justify-between gap-3`}
+              >
+                <div className="min-w-0">
+                  <span className={`text-xs font-black block ${item.titleColor}`}>
+                    {item.title}
+                  </span>
+                  <div className="flex items-baseline gap-2 mt-0.5">
+                    <span className="text-2xl font-black text-white tabular-nums">
+                      %{item.pct}
+                    </span>
+                    <span className="text-xs font-bold text-white/50 tabular-nums">
+                      ({item.count} oy)
+                    </span>
+                  </div>
+                </div>
 
-            {/* RAP */}
-            <div className="p-3 rounded-2xl bg-blue-500/15 border border-blue-500/35 flex flex-col justify-between">
-              <div>
-                <span className="text-[10px] font-black text-blue-300 block">TÜRKÇE RAP</span>
-                <span className="text-2xl font-black text-white">%{getPct(voteStats.rap)}</span>
-                <span className="text-[10px] text-white/50 block font-mono mb-2.5">{voteStats.rap} oy</span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {[1, 5, 10].map((amt) => {
+                    const isBusy = voteAdding === `${item.id}_${amt}`;
+                    return (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => handleAddVotes(item.id, amt)}
+                        disabled={Boolean(voteAdding)}
+                        className={`px-3 py-2.5 rounded-xl border text-white font-black text-xs flex items-center gap-0.5 shadow-md active:scale-90 transition-all cursor-pointer disabled:opacity-50 ${item.btnBg}`}
+                      >
+                        <Plus size={12} strokeWidth={3} />
+                        <span>{isBusy ? '...' : amt}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  onClick={() => handleAddVotes('MIX_RAP', 1)}
-                  disabled={loading}
-                  className="py-1.5 rounded-lg bg-blue-500/25 hover:bg-blue-500/45 border border-blue-400/30 text-[11px] font-black text-blue-200 active:scale-95 transition-all cursor-pointer"
-                >
-                  +1
-                </button>
-                <button
-                  onClick={() => handleAddVotes('MIX_RAP', 5)}
-                  disabled={loading}
-                  className="py-1.5 rounded-lg bg-blue-600/40 hover:bg-blue-600/65 border border-blue-400/40 text-[11px] font-black text-white active:scale-95 transition-all cursor-pointer"
-                >
-                  +5
-                </button>
-              </div>
-            </div>
-
-            {/* ROCK */}
-            <div className="p-3 rounded-2xl bg-orange-500/15 border border-orange-500/35 flex flex-col justify-between">
-              <div>
-                <span className="text-[10px] font-black text-orange-300 block">TÜRKÇE ROCK</span>
-                <span className="text-2xl font-black text-white">%{getPct(voteStats.rock)}</span>
-                <span className="text-[10px] text-white/50 block font-mono mb-2.5">{voteStats.rock} oy</span>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  onClick={() => handleAddVotes('MIX_ROCK', 1)}
-                  disabled={loading}
-                  className="py-1.5 rounded-lg bg-orange-500/25 hover:bg-orange-500/45 border border-orange-400/30 text-[11px] font-black text-orange-200 active:scale-95 transition-all cursor-pointer"
-                >
-                  +1
-                </button>
-                <button
-                  onClick={() => handleAddVotes('MIX_ROCK', 5)}
-                  disabled={loading}
-                  className="py-1.5 rounded-lg bg-orange-600/40 hover:bg-orange-600/65 border border-orange-400/40 text-[11px] font-black text-white active:scale-95 transition-all cursor-pointer"
-                >
-                  +5
-                </button>
-              </div>
-            </div>
+            ))}
           </div>
         </div>
 

@@ -123,28 +123,38 @@ export async function castMixVote(genre: string, voterId?: string) {
   return { success: true, stats };
 }
 
-// Admin panelinden manuel toplu/tekli oy ekle
+// Admin panelinden manuel toplu/tekli oy ekle (Tüm Prisma sürümleriyle tam uyumlu)
 export async function addAdminMixVotes(genre: string, amount: number = 1) {
-  if (!MIX_LOCATIONS.includes(genre)) {
-    return { error: 'Geçersiz müzik türü!' };
+  try {
+    if (!MIX_LOCATIONS.includes(genre)) {
+      return { error: 'Geçersiz müzik türü!' };
+    }
+
+    const safeCount = Math.min(Math.max(1, Math.floor(amount)), 50);
+
+    await Promise.all(
+      Array.from({ length: safeCount }, (_, i) =>
+        prisma.post.create({
+          data: {
+            type: 'MIX_VOTE',
+            location: genre,
+            content: `ADMIN_${Date.now()}_${i}`,
+            status: 'ACTIVE_VOTE',
+          },
+        })
+      )
+    );
+
+    revalidatePath('/dj');
+    revalidatePath('/parti');
+    revalidatePath('/admin');
+
+    const stats = await getMixVoteStats();
+    return { success: true, stats };
+  } catch (error: any) {
+    console.error('Admin oy ekleme hatası:', error);
+    return { error: error?.message || 'Oy eklenirken hata oluştu.' };
   }
-
-  const safeCount = Math.min(Math.max(1, Math.floor(amount)), 50);
-
-  await prisma.post.createMany({
-    data: Array.from({ length: safeCount }, () => ({
-      type: 'MIX_VOTE',
-      location: genre,
-      content: 'ADMIN_BOOST',
-      status: 'ACTIVE_VOTE',
-    })),
-  });
-
-  revalidatePath('/dj');
-  revalidatePath('/parti');
-  revalidatePath('/admin');
-
-  return await getMixVoteStats();
 }
 
 // Yeni oylama turu başlat (Mevcut oyları sıfırla)
