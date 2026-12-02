@@ -13,9 +13,7 @@ import {
   getMixVoteStats,
   resetMixVotes,
   addAdminMixVotes,
-  getActiveChorus,
-  setActiveChorus,
-  clearActiveChorus,
+  triggerDropStrobe,
 } from './actions';
 import {
   ShieldAlert,
@@ -39,7 +37,7 @@ import {
   Square,
   RotateCcw,
   Plus,
-  Mic2,
+  Zap,
 } from 'lucide-react';
 
 const GENRE_LABELS: Record<string, { label: string; badge: string }> = {
@@ -48,31 +46,12 @@ const GENRE_LABELS: Record<string, { label: string; badge: string }> = {
   MIX_ROCK: { label: '🔥 TÜRKÇE ROCK', badge: 'bg-orange-500/20 text-orange-300 border-orange-500/40' },
 };
 
-const CHORUS_PRESETS = [
-  {
-    title: 'DUMAN - SENDEN DAHA GÜZEL',
-    lyrics: 'Kimseyi tanımadım ben senden daha güzel\nKimseleri bilmedim ben senden daha özel',
-  },
-  {
-    title: 'TARKAN - ŞIMARIK',
-    lyrics: 'Oynama şıkıdım şıkıdım\nAh yanar döner aacayipsin\nNe olur gel bana bir adım',
-  },
-  {
-    title: 'SEZEN AKSU - KAÇIN KURASI',
-    lyrics: 'Ben ne yangınlar gördüm öylece bırak beni\nSen ateşten korkarsın kaçın kurasıyım ben',
-  },
-  {
-    title: 'CEZA - YERLİ PLAKA',
-    lyrics: 'Yerli plaka bu bizimki\nHerkes rütbesini bilecek\nSözlerim kurşun gibi delecek',
-  },
-  {
-    title: 'KENAN DOĞULU - ÇAKKIDI',
-    lyrics: 'Çakkıdı çakkıdı oyna\nDöndür başımı bir anda\nAşk bu belli olmaz hiç',
-  },
-  {
-    title: 'MANGA - BİR KADIN ÇİZECEKSİN',
-    lyrics: 'Bir kadın çizeceksin onun gibi bırakıp gitmeyecek\nSaklayıp gömeceksin kimseler sevmeyecek',
-  },
+const DROP_SLOGANS = [
+  'PİSTİ YAKIYORUZ!',
+  'SESİ KÖKLE!',
+  'ŞİMDİ PATLIYOR!',
+  'ZİRVEDEYİZ!',
+  'HERKES PİSTE!',
 ];
 
 export default function AdminMixNightPage() {
@@ -91,11 +70,9 @@ export default function AdminMixNightPage() {
   const [voteAdding, setVoteAdding] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
-  // Canlı Nakarat / Karaoke State
-  const [activeChorus, setActiveChorusState] = useState<any>(null);
-  const [chorusTitle, setChorusTitle] = useState('');
-  const [chorusLyrics, setChorusLyrics] = useState('');
-  const [chorusLoading, setChorusLoading] = useState(false);
+  // Drop / Strobe Patlaması State
+  const [selectedDropSlogan, setSelectedDropSlogan] = useState<string>('PİSTİ YAKIYORUZ!');
+  const [dropFiring, setDropFiring] = useState(false);
 
   // Intro Video State
   const [isVideoActive, setIsVideoActive] = useState(false);
@@ -155,11 +132,10 @@ export default function AdminMixNightPage() {
 
   const fetchAll = async () => {
     try {
-      const [pending, active, stats, chorus, photoRes, videoRes] = await Promise.all([
+      const [pending, active, stats, photoRes, videoRes] = await Promise.all([
         getPendingMessages(),
         getActiveMessage(),
         getMixVoteStats(),
-        getActiveChorus(),
         fetch(`/api/photo?t=${Date.now()}`),
         fetch(`/api/video?t=${Date.now()}`),
       ]);
@@ -167,7 +143,6 @@ export default function AdminMixNightPage() {
       setPendingList(pending || []);
       setActiveMessage(active || null);
       setVoteStats(stats);
-      setActiveChorusState(chorus || null);
 
       const photoData = await photoRes.json();
       if (photoData) setIsPhotoActive(photoData.active);
@@ -186,49 +161,18 @@ export default function AdminMixNightPage() {
     return () => clearInterval(interval);
   }, [isUnlocked]);
 
-  // Canlı Nakarat Yayınla
-  const handlePublishChorus = async (titleToUse?: string, lyricsToUse?: string) => {
-    if (chorusLoading) return;
-    const finalTitle = (titleToUse ?? chorusTitle).trim();
-    const finalLyrics = (lyricsToUse ?? chorusLyrics).trim();
-
-    if (!finalLyrics) {
-      notify('❌ Nakarat sözü yaz veya hazır listeden seç.');
-      return;
-    }
-
-    setChorusLoading(true);
+  // ⚡ DROP GELİYOR / STROBE PATLAMASI ATEŞLE
+  const handleTriggerDrop = async (sloganOverride?: string) => {
+    if (dropFiring) return;
+    const textToSend = sloganOverride || selectedDropSlogan;
+    setDropFiring(true);
     try {
-      const res = await setActiveChorus(finalTitle || 'CANLI NAKARAT', finalLyrics);
-      if (res?.success) {
-        setActiveChorusState(res.chorus);
-        if (!titleToUse) {
-          setChorusTitle('');
-          setChorusLyrics('');
-        }
-        notify('🎤 Canlı Nakarat DJ Ekranında Yayında!');
-      } else if (res?.error) {
-        notify(`❌ ${res.error}`);
-      }
+      await triggerDropStrobe(textToSend);
+      notify(`⚡ DROP PATLATILDI: "${textToSend}" (3.5 sn Strobe)`);
     } catch {
-      notify('❌ Nakarat yayına alınamadı.');
+      notify('❌ Drop tetiklenemedi.');
     } finally {
-      setChorusLoading(false);
-    }
-  };
-
-  // Canlı Nakaratı Kapat
-  const handleCloseChorus = async () => {
-    if (chorusLoading) return;
-    setChorusLoading(true);
-    try {
-      await clearActiveChorus();
-      setActiveChorusState(null);
-      notify('🔙 Nakarat Kapatıldı, Sahneye Dönüldü.');
-    } catch {
-      notify('❌ Nakarat kapatılamadı.');
-    } finally {
-      setChorusLoading(false);
+      setTimeout(() => setDropFiring(false), 1200);
     }
   };
 
@@ -579,83 +523,42 @@ export default function AdminMixNightPage() {
           </div>
         )}
 
-        {/* 🎤 CANLI NAKARAT / KARAOKE KONTROLÜ (Sadece DJ Ekranı) */}
-        <div className="mb-6 p-5 rounded-3xl bg-gradient-to-br from-amber-500/10 via-white/[0.02] to-red-500/10 border border-amber-400/30">
-          <div className="flex items-center justify-between mb-3.5">
-            <div className="flex items-center gap-2">
-              <Mic2 size={16} className="text-amber-400" />
-              <span className="text-[11px] font-black tracking-[0.2em] text-amber-300 uppercase">
-                CANLI NAKARAT (DJ EKRANI)
-              </span>
-            </div>
-
-            {activeChorus && (
-              <button
-                onClick={handleCloseChorus}
-                disabled={chorusLoading}
-                className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-[10px] font-black tracking-wider uppercase flex items-center gap-1 shadow-lg animate-pulse cursor-pointer"
-              >
-                <X size={13} /> NAKARATI KAPAT
-              </button>
-            )}
-          </div>
-
-          {activeChorus && (
-            <div className="mb-4 p-3.5 rounded-2xl bg-amber-500/15 border border-amber-400/40">
-              <span className="text-[10px] font-black tracking-widest text-amber-300 uppercase block mb-1">
-                🔴 ŞU AN YAYINDA: {activeChorus.location}
-              </span>
-              <p className="text-sm font-black text-white whitespace-pre-line leading-snug">
-                {activeChorus.content}
-              </p>
-            </div>
-          )}
-
-          {/* Tek Tıkla Hazır Efsane Nakaratlar */}
-          <div className="mb-3.5">
-            <span className="text-[10px] font-bold text-white/45 uppercase tracking-wider block mb-2">
-              Tek Tıkla Yayına Ver:
+        {/* ⚡ DROP GELİYOR / STROBE PATLAMASI KONTROLÜ */}
+        <div className="mb-6 p-5 rounded-3xl bg-gradient-to-br from-red-600/20 via-amber-500/10 to-blue-600/20 border border-red-500/40 shadow-[0_0_35px_rgba(239,68,68,0.15)]">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-[11px] font-black tracking-[0.22em] text-amber-300 uppercase flex items-center gap-1.5">
+              <Zap size={15} className="text-amber-400" /> DROP / STROBE PATLAMASI (3.5 SN)
             </span>
-            <div className="flex flex-wrap gap-1.5">
-              {CHORUS_PRESETS.map((preset) => (
-                <button
-                  key={preset.title}
-                  type="button"
-                  disabled={chorusLoading}
-                  onClick={() => handlePublishChorus(preset.title, preset.lyrics)}
-                  className="px-2.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-amber-500/25 border border-white/10 hover:border-amber-400/50 text-[10px] font-black text-white/90 transition-all active:scale-95 cursor-pointer"
-                >
-                  🎤 {preset.title}
-                </button>
-              ))}
-            </div>
           </div>
 
-          {/* Özel Nakarat Yazma Formu */}
-          <div className="space-y-2 pt-2 border-t border-white/10">
-            <input
-              type="text"
-              value={chorusTitle}
-              onChange={(e) => setChorusTitle(e.target.value)}
-              placeholder="Şarkı / Sanatçı adı (Örn: MOR VE ÖTESİ - CAMBAZ)"
-              className="w-full rounded-xl bg-black/60 border border-white/15 focus:border-amber-400 px-3.5 py-2.5 text-xs font-bold text-white placeholder-white/30 outline-none"
-            />
-            <textarea
-              rows={2}
-              value={chorusLyrics}
-              onChange={(e) => setChorusLyrics(e.target.value)}
-              placeholder="Dev ekrana basılacak nakarat sözleri (Alt satıra geçebilirsin)..."
-              className="w-full rounded-xl bg-black/60 border border-white/15 focus:border-amber-400 px-3.5 py-2.5 text-xs font-bold text-white placeholder-white/30 outline-none resize-none"
-            />
-            <button
-              type="button"
-              onClick={() => handlePublishChorus()}
-              disabled={chorusLoading || !chorusLyrics.trim()}
-              className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 disabled:opacity-35 text-black font-black text-xs tracking-[0.2em] uppercase flex items-center justify-center gap-1.5 shadow-lg active:scale-95 transition-all cursor-pointer"
-            >
-              <Mic2 size={14} /> {chorusLoading ? 'YAYINLANIYOR...' : 'NAKARATI DJ EKRANINA VER'}
-            </button>
+          {/* Slogan Seçici Haplar */}
+          <div className="flex flex-wrap gap-1.5 mb-3.5">
+            {DROP_SLOGANS.map((slogan) => (
+              <button
+                key={slogan}
+                type="button"
+                onClick={() => setSelectedDropSlogan(slogan)}
+                className={`px-3 py-1.5 rounded-xl text-[10px] font-black tracking-wider uppercase border transition-all cursor-pointer ${
+                  selectedDropSlogan === slogan
+                    ? 'bg-amber-400 text-black border-amber-300 shadow-[0_0_15px_rgba(251,191,36,0.5)]'
+                    : 'bg-black/50 text-white/70 border-white/10 hover:border-white/30'
+                }`}
+              >
+                {slogan}
+              </button>
+            ))}
           </div>
+
+          {/* Ana Drop Patlatma Butonu */}
+          <button
+            type="button"
+            onClick={() => handleTriggerDrop()}
+            disabled={dropFiring}
+            className="w-full py-4 px-5 rounded-2xl bg-gradient-to-r from-red-600 via-amber-500 to-blue-600 hover:brightness-110 disabled:opacity-50 text-white font-black text-sm tracking-[0.25em] uppercase flex items-center justify-center gap-2.5 shadow-[0_0_30px_rgba(239,68,68,0.45)] active:scale-95 transition-all cursor-pointer"
+          >
+            <Zap size={18} fill="currentColor" />
+            <span>{dropFiring ? 'PATLATILIYOR...' : `DROP PATLAT — ${selectedDropSlogan}`}</span>
+          </button>
         </div>
 
         {/* 📊 CANLI OYLAMA DURUMU & MANUEL OY EKLEME */}

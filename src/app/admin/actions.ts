@@ -191,62 +191,45 @@ export async function resetMixVotes() {
   return await getMixVoteStats();
 }
 
-// 🎤 CANLI NAKARAT / KARAOKE İŞLEMLERİ (Sadece DJ Ekranı)
-export async function getActiveChorus() {
+// ⚡ DROP / STROBE PATLAMASI TETİKLEME
+export async function triggerDropStrobe(slogan: string = 'PİSTİ YAKIYORUZ!') {
+  const cleanSlogan = (slogan || 'PİSTİ YAKIYORUZ!').trim().toUpperCase();
+  const timestamp = String(Date.now());
+
+  await prisma.post.deleteMany({
+    where: { type: 'MIX_DROP' },
+  });
+
+  await prisma.post.create({
+    data: {
+      type: 'MIX_DROP',
+      location: timestamp,
+      content: cleanSlogan,
+      status: 'ACTIVE_DROP',
+    },
+  });
+
+  revalidatePath('/dj');
+  return { success: true, triggeredAt: timestamp };
+}
+
+export async function getLatestDropStrobe() {
   noStore();
-  return await prisma.post.findFirst({
+  const record = await prisma.post.findFirst({
     where: {
-      type: 'MIX_CHORUS',
-      status: 'ACTIVE_CHORUS',
+      type: 'MIX_DROP',
+      status: 'ACTIVE_DROP',
     },
     orderBy: { createdAt: 'desc' },
   });
-}
 
-export async function setActiveChorus(songTitle: string, lyrics: string) {
-  const cleanLyrics = (lyrics || '').trim();
-  if (!cleanLyrics) {
-    return { error: 'Nakarat sözü boş olamaz!' };
-  }
+  if (!record) return null;
 
-  const cleanTitle = (songTitle || 'CANLI NAKARAT').trim().toUpperCase();
-
-  await prisma.post.updateMany({
-    where: {
-      type: 'MIX_CHORUS',
-      status: 'ACTIVE_CHORUS',
-    },
-    data: { status: 'COMPLETED' },
-  });
-
-  const created = await prisma.post.create({
-    data: {
-      type: 'MIX_CHORUS',
-      location: cleanTitle,
-      content: cleanLyrics,
-      status: 'ACTIVE_CHORUS',
-    },
-  });
-
-  revalidatePath('/dj');
-  revalidatePath('/admin');
-
-  return { success: true, chorus: created };
-}
-
-export async function clearActiveChorus() {
-  await prisma.post.updateMany({
-    where: {
-      type: 'MIX_CHORUS',
-      status: 'ACTIVE_CHORUS',
-    },
-    data: { status: 'COMPLETED' },
-  });
-
-  revalidatePath('/dj');
-  revalidatePath('/admin');
-
-  return { success: true };
+  return {
+    id: record.id,
+    triggeredAt: Number(record.location) || 0,
+    slogan: record.content || 'PİSTİ YAKIYORUZ!',
+  };
 }
 
 // Bekleyen istek şarkıları ve mesajları getir
