@@ -47,6 +47,7 @@ const GENRE_LABELS: Record<string, { label: string; badge: string }> = {
 };
 
 const DROP_SLOGANS = [
+  'HAAYDİİ OOYNAA',
   'PİSTİ YAKIYORUZ!',
   'SESİ KÖKLE!',
   'ŞİMDİ PATLIYOR!',
@@ -71,7 +72,7 @@ export default function AdminMixNightPage() {
   const [msg, setMsg] = useState<string | null>(null);
 
   // Drop / Strobe Patlaması State
-  const [selectedDropSlogan, setSelectedDropSlogan] = useState<string>('PİSTİ YAKIYORUZ!');
+  const [selectedDropSlogan, setSelectedDropSlogan] = useState<string>('HAAYDİİ OOYNAA');
   const [dropFiring, setDropFiring] = useState(false);
 
   // Intro Video State
@@ -161,14 +162,14 @@ export default function AdminMixNightPage() {
     return () => clearInterval(interval);
   }, [isUnlocked]);
 
-  // ⚡ DROP GELİYOR / STROBE PATLAMASI ATEŞLE
+  // ⚡ DROP GELİYOR / STROBE PATLAMASI ATEŞLE (5 SN)
   const handleTriggerDrop = async (sloganOverride?: string) => {
     if (dropFiring) return;
     const textToSend = sloganOverride || selectedDropSlogan;
     setDropFiring(true);
     try {
       await triggerDropStrobe(textToSend);
-      notify(`⚡ DROP PATLATILDI: "${textToSend}" (3.5 sn Strobe)`);
+      notify(`⚡ DROP PATLATILDI: "${textToSend}" (5 sn Strobe)`);
     } catch {
       notify('❌ Drop tetiklenemedi.');
     } finally {
@@ -523,11 +524,11 @@ export default function AdminMixNightPage() {
           </div>
         )}
 
-        {/* ⚡ DROP GELİYOR / STROBE PATLAMASI KONTROLÜ */}
+        {/* ⚡ DROP GELİYOR / STROBE PATLAMASI KONTROLÜ (5 SN) */}
         <div className="mb-6 p-5 rounded-3xl bg-gradient-to-br from-red-600/20 via-amber-500/10 to-blue-600/20 border border-red-500/40 shadow-[0_0_35px_rgba(239,68,68,0.15)]">
           <div className="flex items-center justify-between mb-3">
             <span className="text-[11px] font-black tracking-[0.22em] text-amber-300 uppercase flex items-center gap-1.5">
-              <Zap size={15} className="text-amber-400" /> DROP / STROBE PATLAMASI (3.5 SN)
+              <Zap size={15} className="text-amber-400" /> DROP / STROBE PATLAMASI (5 SN)
             </span>
           </div>
 
