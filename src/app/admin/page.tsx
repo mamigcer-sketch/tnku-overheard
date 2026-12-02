@@ -13,6 +13,9 @@ import {
   getMixVoteStats,
   resetMixVotes,
   addAdminMixVotes,
+  getActiveChorus,
+  setActiveChorus,
+  clearActiveChorus,
 } from './actions';
 import {
   ShieldAlert,
@@ -36,6 +39,7 @@ import {
   Square,
   RotateCcw,
   Plus,
+  Mic2,
 } from 'lucide-react';
 
 const GENRE_LABELS: Record<string, { label: string; badge: string }> = {
@@ -43,6 +47,33 @@ const GENRE_LABELS: Record<string, { label: string; badge: string }> = {
   MIX_RAP: { label: '🎧 TÜRKÇE RAP', badge: 'bg-blue-500/20 text-blue-300 border-blue-500/40' },
   MIX_ROCK: { label: '🔥 TÜRKÇE ROCK', badge: 'bg-orange-500/20 text-orange-300 border-orange-500/40' },
 };
+
+const CHORUS_PRESETS = [
+  {
+    title: 'DUMAN - SENDEN DAHA GÜZEL',
+    lyrics: 'Kimseyi tanımadım ben senden daha güzel\nKimseleri bilmedim ben senden daha özel',
+  },
+  {
+    title: 'TARKAN - ŞIMARIK',
+    lyrics: 'Oynama şıkıdım şıkıdım\nAh yanar döner aacayipsin\nNe olur gel bana bir adım',
+  },
+  {
+    title: 'SEZEN AKSU - KAÇIN KURASI',
+    lyrics: 'Ben ne yangınlar gördüm öylece bırak beni\nSen ateşten korkarsın kaçın kurasıyım ben',
+  },
+  {
+    title: 'CEZA - YERLİ PLAKA',
+    lyrics: 'Yerli plaka bu bizimki\nHerkes rütbesini bilecek\nSözlerim kurşun gibi delecek',
+  },
+  {
+    title: 'KENAN DOĞULU - ÇAKKIDI',
+    lyrics: 'Çakkıdı çakkıdı oyna\nDöndür başımı bir anda\nAşk bu belli olmaz hiç',
+  },
+  {
+    title: 'MANGA - BİR KADIN ÇİZECEKSİN',
+    lyrics: 'Bir kadın çizeceksin onun gibi bırakıp gitmeyecek\nSaklayıp gömeceksin kimseler sevmeyecek',
+  },
+];
 
 export default function AdminMixNightPage() {
   // Admin Şifre Kontrol State
@@ -59,6 +90,12 @@ export default function AdminMixNightPage() {
   const [loading, setLoading] = useState(false);
   const [voteAdding, setVoteAdding] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+
+  // Canlı Nakarat / Karaoke State
+  const [activeChorus, setActiveChorusState] = useState<any>(null);
+  const [chorusTitle, setChorusTitle] = useState('');
+  const [chorusLyrics, setChorusLyrics] = useState('');
+  const [chorusLoading, setChorusLoading] = useState(false);
 
   // Intro Video State
   const [isVideoActive, setIsVideoActive] = useState(false);
@@ -118,10 +155,11 @@ export default function AdminMixNightPage() {
 
   const fetchAll = async () => {
     try {
-      const [pending, active, stats, photoRes, videoRes] = await Promise.all([
+      const [pending, active, stats, chorus, photoRes, videoRes] = await Promise.all([
         getPendingMessages(),
         getActiveMessage(),
         getMixVoteStats(),
+        getActiveChorus(),
         fetch(`/api/photo?t=${Date.now()}`),
         fetch(`/api/video?t=${Date.now()}`),
       ]);
@@ -129,6 +167,7 @@ export default function AdminMixNightPage() {
       setPendingList(pending || []);
       setActiveMessage(active || null);
       setVoteStats(stats);
+      setActiveChorusState(chorus || null);
 
       const photoData = await photoRes.json();
       if (photoData) setIsPhotoActive(photoData.active);
@@ -146,6 +185,52 @@ export default function AdminMixNightPage() {
     const interval = setInterval(fetchAll, 2000);
     return () => clearInterval(interval);
   }, [isUnlocked]);
+
+  // Canlı Nakarat Yayınla
+  const handlePublishChorus = async (titleToUse?: string, lyricsToUse?: string) => {
+    if (chorusLoading) return;
+    const finalTitle = (titleToUse ?? chorusTitle).trim();
+    const finalLyrics = (lyricsToUse ?? chorusLyrics).trim();
+
+    if (!finalLyrics) {
+      notify('❌ Nakarat sözü yaz veya hazır listeden seç.');
+      return;
+    }
+
+    setChorusLoading(true);
+    try {
+      const res = await setActiveChorus(finalTitle || 'CANLI NAKARAT', finalLyrics);
+      if (res?.success) {
+        setActiveChorusState(res.chorus);
+        if (!titleToUse) {
+          setChorusTitle('');
+          setChorusLyrics('');
+        }
+        notify('🎤 Canlı Nakarat DJ Ekranında Yayında!');
+      } else if (res?.error) {
+        notify(`❌ ${res.error}`);
+      }
+    } catch {
+      notify('❌ Nakarat yayına alınamadı.');
+    } finally {
+      setChorusLoading(false);
+    }
+  };
+
+  // Canlı Nakaratı Kapat
+  const handleCloseChorus = async () => {
+    if (chorusLoading) return;
+    setChorusLoading(true);
+    try {
+      await clearActiveChorus();
+      setActiveChorusState(null);
+      notify('🔙 Nakarat Kapatıldı, Sahneye Dönüldü.');
+    } catch {
+      notify('❌ Nakarat kapatılamadı.');
+    } finally {
+      setChorusLoading(false);
+    }
+  };
 
   // Manuel Oy Ekleme (+1 / +5 / +10)
   const handleAddVotes = async (genre: 'MIX_POP' | 'MIX_RAP' | 'MIX_ROCK', amount: number) => {
@@ -493,6 +578,85 @@ export default function AdminMixNightPage() {
             {msg}
           </div>
         )}
+
+        {/* 🎤 CANLI NAKARAT / KARAOKE KONTROLÜ (Sadece DJ Ekranı) */}
+        <div className="mb-6 p-5 rounded-3xl bg-gradient-to-br from-amber-500/10 via-white/[0.02] to-red-500/10 border border-amber-400/30">
+          <div className="flex items-center justify-between mb-3.5">
+            <div className="flex items-center gap-2">
+              <Mic2 size={16} className="text-amber-400" />
+              <span className="text-[11px] font-black tracking-[0.2em] text-amber-300 uppercase">
+                CANLI NAKARAT (DJ EKRANI)
+              </span>
+            </div>
+
+            {activeChorus && (
+              <button
+                onClick={handleCloseChorus}
+                disabled={chorusLoading}
+                className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-[10px] font-black tracking-wider uppercase flex items-center gap-1 shadow-lg animate-pulse cursor-pointer"
+              >
+                <X size={13} /> NAKARATI KAPAT
+              </button>
+            )}
+          </div>
+
+          {activeChorus && (
+            <div className="mb-4 p-3.5 rounded-2xl bg-amber-500/15 border border-amber-400/40">
+              <span className="text-[10px] font-black tracking-widest text-amber-300 uppercase block mb-1">
+                🔴 ŞU AN YAYINDA: {activeChorus.location}
+              </span>
+              <p className="text-sm font-black text-white whitespace-pre-line leading-snug">
+                {activeChorus.content}
+              </p>
+            </div>
+          )}
+
+          {/* Tek Tıkla Hazır Efsane Nakaratlar */}
+          <div className="mb-3.5">
+            <span className="text-[10px] font-bold text-white/45 uppercase tracking-wider block mb-2">
+              Tek Tıkla Yayına Ver:
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {CHORUS_PRESETS.map((preset) => (
+                <button
+                  key={preset.title}
+                  type="button"
+                  disabled={chorusLoading}
+                  onClick={() => handlePublishChorus(preset.title, preset.lyrics)}
+                  className="px-2.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-amber-500/25 border border-white/10 hover:border-amber-400/50 text-[10px] font-black text-white/90 transition-all active:scale-95 cursor-pointer"
+                >
+                  🎤 {preset.title}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Özel Nakarat Yazma Formu */}
+          <div className="space-y-2 pt-2 border-t border-white/10">
+            <input
+              type="text"
+              value={chorusTitle}
+              onChange={(e) => setChorusTitle(e.target.value)}
+              placeholder="Şarkı / Sanatçı adı (Örn: MOR VE ÖTESİ - CAMBAZ)"
+              className="w-full rounded-xl bg-black/60 border border-white/15 focus:border-amber-400 px-3.5 py-2.5 text-xs font-bold text-white placeholder-white/30 outline-none"
+            />
+            <textarea
+              rows={2}
+              value={chorusLyrics}
+              onChange={(e) => setChorusLyrics(e.target.value)}
+              placeholder="Dev ekrana basılacak nakarat sözleri (Alt satıra geçebilirsin)..."
+              className="w-full rounded-xl bg-black/60 border border-white/15 focus:border-amber-400 px-3.5 py-2.5 text-xs font-bold text-white placeholder-white/30 outline-none resize-none"
+            />
+            <button
+              type="button"
+              onClick={() => handlePublishChorus()}
+              disabled={chorusLoading || !chorusLyrics.trim()}
+              className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 disabled:opacity-35 text-black font-black text-xs tracking-[0.2em] uppercase flex items-center justify-center gap-1.5 shadow-lg active:scale-95 transition-all cursor-pointer"
+            >
+              <Mic2 size={14} /> {chorusLoading ? 'YAYINLANIYOR...' : 'NAKARATI DJ EKRANINA VER'}
+            </button>
+          </div>
+        </div>
 
         {/* 📊 CANLI OYLAMA DURUMU & MANUEL OY EKLEME */}
         <div className="mb-6 p-5 rounded-3xl bg-white/[0.03] border border-white/15">

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useRef } from 'react';
 import Image from 'next/image';
-import { getActiveMessage, getMixVoteStats } from '../admin/actions';
+import { getActiveMessage, getMixVoteStats, getActiveChorus } from '../admin/actions';
 import {
   Mic2,
   Headphones,
@@ -60,6 +60,9 @@ export default function DjTurkceMixNightScreen() {
   const [pendingRevealMessage, setPendingRevealMessage] = useState<any>(null);
   const [countdown, setCountdown] = useState<number | null>(null);
 
+  // Canlı Nakarat / Karaoke State
+  const [activeChorus, setActiveChorus] = useState<any>(null);
+
   // Canlı Tür Oylaması State
   const [voteStats, setVoteStats] = useState({ roundId: '1', pop: 0, rap: 0, rock: 0, total: 0 });
 
@@ -87,26 +90,17 @@ export default function DjTurkceMixNightScreen() {
     countdownRef.current = countdown;
   }, [countdown]);
 
-  // Canlı Oylama + Aktif İstek Şarkı Senkronizasyonu
+  // Canlı Oylama + Aktif İstek Şarkı + Canlı Nakarat Senkronizasyonu
   useEffect(() => {
     const syncStage = async () => {
       try {
-        let activeMsg: any = null;
-        let statsData: any = null;
+        const [activeMsg, statsData, chorusData] = await Promise.all([
+          getActiveMessage(),
+          getMixVoteStats(),
+          getActiveChorus(),
+        ]);
 
-        const apiRes = await fetch('/api/dj?t=' + Date.now(), { cache: 'no-store' });
-        if (apiRes.ok) {
-          const json = await apiRes.json();
-          activeMsg = json.activeMessage;
-          statsData = json.voteStats;
-        } else {
-          const [msgFallback, statsFallback] = await Promise.all([
-            getActiveMessage(),
-            getMixVoteStats(),
-          ]);
-          activeMsg = msgFallback;
-          statsData = statsFallback;
-        }
+        setActiveChorus(chorusData || null);
 
         if (statsData) {
           setVoteStats(statsData);
@@ -291,6 +285,12 @@ export default function DjTurkceMixNightScreen() {
     return 'text-2xl md:text-4xl leading-[1.2]';
   };
 
+  const getChorusSizeClass = (len: number) => {
+    if (len <= 70) return 'text-4xl md:text-7xl leading-[1.18]';
+    if (len <= 140) return 'text-3xl md:text-6xl leading-[1.2]';
+    return 'text-2xl md:text-5xl leading-[1.24]';
+  };
+
   const getPct = (val: number) => (voteStats.total === 0 ? 0 : Math.round((val / voteStats.total) * 100));
   const popPct = getPct(voteStats.pop);
   const rapPct = getPct(voteStats.rap);
@@ -349,7 +349,9 @@ export default function DjTurkceMixNightScreen() {
 
   // Lider olan türün rengini sahne atmosferine yansıt
   const leadingCard = hasLeader ? voteCards.find((c) => c.count === maxVotes) : null;
-  const stageAccentHex = displayedMessage
+  const stageAccentHex = activeChorus
+    ? '#f59e0b'
+    : displayedMessage
     ? currentTheme.hex
     : leadingCard
     ? leadingCard.hex
@@ -416,7 +418,7 @@ export default function DjTurkceMixNightScreen() {
       <div
         className="absolute inset-0 transition-all duration-1000 pointer-events-none"
         style={{
-          background: `radial-gradient(circle at 50% 45%, ${stageAccentHex}2e 0%, transparent 58%), radial-gradient(circle at 12% 15%, rgba(239, 68, 68, 0.16) 0%, transparent 45%), radial-gradient(circle at 88% 85%, rgba(59, 130, 246, 0.16) 0%, #030207 74%)`,
+          background: `radial-gradient(circle at 50% 45%, ${stageAccentHex}33 0%, transparent 60%), radial-gradient(circle at 12% 15%, rgba(239, 68, 68, 0.16) 0%, transparent 45%), radial-gradient(circle at 88% 85%, rgba(59, 130, 246, 0.16) 0%, #030207 74%)`,
         }}
       />
 
@@ -476,230 +478,263 @@ export default function DjTurkceMixNightScreen() {
             <span className="w-1 bg-red-500 rounded-full animate-[eqBar_0.5s_ease-in-out_infinite_0.1s]" />
           </div>
           <span className="text-xs md:text-sm font-black tracking-[0.28em] text-white uppercase">
-            CANLI SAHNE
+            {activeChorus ? 'HEP BİR AĞIZDAN' : 'CANLI SAHNE'}
           </span>
         </div>
       </header>
 
-      {/* MERKEZ SAHNE: İSTEK VİTRİNİ + OYLAMA PODLARI BİRLİKTE EKRANIN TAM ORTASINDA */}
-      <section className="relative z-10 my-auto w-full max-w-[90vw] mx-auto flex flex-col items-center justify-center gap-8 md:gap-11">
-        {/* 1. ÜST BLOK: 3-2-1 SAYACI / YENİ HUD SAHNE VİTRİNİ / ÇAĞRI BAŞLIĞI */}
-        {countdown !== null ? (
-          <div className="flex flex-col items-center justify-center text-center">
-            <span className="text-sm md:text-xl font-black tracking-[0.55em] text-amber-400 uppercase mb-2 animate-pulse">
-              SAHNEYE İSTEK GELİYOR
-            </span>
+      {/* MERKEZ SAHNE */}
+      {activeChorus ? (
+        /* 🎤 TAM EKRAN CANLI NAKARAT / KARAOKE SAHNESİ */
+        <section
+          key={activeChorus.id}
+          style={{ animation: 'confessionReveal 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards' }}
+          className="relative z-10 my-auto w-full max-w-[90vw] mx-auto flex flex-col items-center justify-center text-center"
+        >
+          {/* Üst Şarkı / Sanatçı Rozeti */}
+          <div className="inline-flex items-center gap-3 px-6 py-2.5 rounded-full bg-amber-400 text-black font-black text-xs md:text-lg tracking-[0.3em] uppercase shadow-[0_0_45px_rgba(251,191,36,0.75)] mb-7">
+            <Mic2 size={22} />
+            <span>{activeChorus.location || 'CANLI NAKARAT'}</span>
+          </div>
 
-            <div className="relative flex items-center justify-center">
-              <div
-                key={`ring-${countdown}`}
-                style={{ animation: 'shockwave 0.85s ease-out forwards' }}
-                className="absolute w-48 h-48 md:w-72 md:h-72 rounded-full border-4 border-red-500/70 pointer-events-none"
-              />
-              <span
-                key={`num-${countdown}`}
-                style={{
-                  animation: 'countdownSlam 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards',
-                  textShadow: '0 0 80px rgba(239, 68, 68, 0.95), 0 0 160px rgba(59, 130, 246, 0.65)',
-                }}
-                className="text-[10rem] md:text-[16rem] font-black leading-none text-white tracking-tighter"
-              >
-                {countdown}
+          {/* Dev Karaoke Sahne Kutusu */}
+          <div className="w-full max-w-6xl relative rounded-[2.6rem] bg-[#090812]/85 backdrop-blur-2xl border-2 border-amber-400/55 shadow-[0_0_95px_rgba(245,158,11,0.3)] px-8 py-10 md:px-16 md:py-14 overflow-hidden">
+            {/* Üst ve Alt Altın Lazer Çizgisi */}
+            <div className="absolute top-0 inset-x-16 h-[3px] bg-gradient-to-r from-transparent via-amber-400 to-transparent" />
+            <div className="absolute bottom-0 inset-x-16 h-[3px] bg-gradient-to-r from-transparent via-amber-400 to-transparent" />
+
+            {/* Köşe HUD Kadrajları */}
+            <span className="absolute top-5 left-5 w-6 h-6 border-t-2 border-l-2 border-amber-400 rounded-tl-lg" />
+            <span className="absolute top-5 right-5 w-6 h-6 border-t-2 border-r-2 border-amber-400 rounded-tr-lg" />
+            <span className="absolute bottom-5 left-5 w-6 h-6 border-b-2 border-l-2 border-amber-400 rounded-bl-lg" />
+            <span className="absolute bottom-5 right-5 w-6 h-6 border-b-2 border-r-2 border-amber-400 rounded-br-lg" />
+
+            <p
+              style={{
+                textShadow: '0 0 60px rgba(251, 191, 36, 0.45), 0 10px 35px rgba(0,0,0,0.95)',
+              }}
+              className={`font-black text-white tracking-tight whitespace-pre-line break-words ${getChorusSizeClass(
+                activeChorus.content.length
+              )}`}
+            >
+              {activeChorus.content}
+            </p>
+
+            {/* Alt Ekolayzır Çubukları */}
+            <div className="flex items-end justify-center gap-2 h-8 mt-8">
+              <span className="w-1.5 bg-amber-400 rounded-full animate-[eqBar_0.5s_ease-in-out_infinite]" />
+              <span className="w-1.5 bg-red-500 rounded-full animate-[eqBar_0.65s_ease-in-out_infinite_0.1s]" />
+              <span className="w-1.5 bg-amber-400 rounded-full animate-[eqBar_0.4s_ease-in-out_infinite_0.2s]" />
+              <span className="w-1.5 bg-orange-500 rounded-full animate-[eqBar_0.55s_ease-in-out_infinite_0.15s]" />
+              <span className="w-1.5 bg-amber-400 rounded-full animate-[eqBar_0.45s_ease-in-out_infinite_0.25s]" />
+            </div>
+          </div>
+        </section>
+      ) : (
+        /* NORMAL SAHNE: İSTEK VİTRİNİ + OYLAMA PODLARI */
+        <section className="relative z-10 my-auto w-full max-w-[90vw] mx-auto flex flex-col items-center justify-center gap-8 md:gap-11">
+          {/* 1. ÜST BLOK: 3-2-1 SAYACI / SAHNE VİTRİNİ / ÇAĞRI BAŞLIĞI */}
+          {countdown !== null ? (
+            <div className="flex flex-col items-center justify-center text-center">
+              <span className="text-sm md:text-xl font-black tracking-[0.55em] text-amber-400 uppercase mb-2 animate-pulse">
+                SAHNEYE İSTEK GELİYOR
               </span>
-            </div>
-          </div>
-        ) : displayedMessage ? (
-          /* YENİ TASARIM: KÖŞE KADRAJLI SAHNE MARQUEE KARTI */
-          <div
-            key={displayedMessage.id}
-            style={{ animation: 'confessionReveal 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards' }}
-            className="w-full max-w-4xl relative pt-4"
-          >
-            {/* Üst Çizgiye Oturan Yüzen Kategori Rozeti */}
-            <div className="absolute top-0 left-1/2 -translate-x-1/2 z-20">
-              <div
-                className={`inline-flex items-center gap-2.5 px-5 py-1.5 rounded-full border backdrop-blur-xl text-xs md:text-sm font-black tracking-[0.32em] uppercase shadow-lg ${currentTheme.badgeBg}`}
-              >
-                <CategoryIcon size={17} />
-                <span>{currentTheme.label}</span>
+
+              <div className="relative flex items-center justify-center">
+                <div
+                  key={`ring-${countdown}`}
+                  style={{ animation: 'shockwave 0.85s ease-out forwards' }}
+                  className="absolute w-48 h-48 md:w-72 md:h-72 rounded-full border-4 border-red-500/70 pointer-events-none"
+                />
+                <span
+                  key={`num-${countdown}`}
+                  style={{
+                    animation: 'countdownSlam 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards',
+                    textShadow: '0 0 80px rgba(239, 68, 68, 0.95), 0 0 160px rgba(59, 130, 246, 0.65)',
+                  }}
+                  className="text-[10rem] md:text-[16rem] font-black leading-none text-white tracking-tighter"
+                >
+                  {countdown}
+                </span>
               </div>
             </div>
-
-            {/* Ana Sahne Vitrini */}
+          ) : displayedMessage ? (
             <div
-              className={`relative rounded-3xl bg-[#090812]/85 backdrop-blur-2xl border ${currentTheme.borderGlow} px-8 py-7 md:px-14 md:py-9 text-center overflow-hidden`}
+              key={displayedMessage.id}
+              style={{ animation: 'confessionReveal 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards' }}
+              className="w-full max-w-4xl relative pt-4"
             >
-              {/* Üst ve Alt Lazer Işık Çizgisi */}
-              <div className={`absolute top-0 inset-x-12 h-[2px] bg-gradient-to-r ${currentTheme.laserLine}`} />
-              <div className={`absolute bottom-0 inset-x-12 h-[2px] bg-gradient-to-r ${currentTheme.laserLine}`} />
-
-              {/* HUD Köşe Çerçeveleri */}
-              <span
-                className="absolute top-3.5 left-3.5 w-4 h-4 border-t-2 border-l-2 rounded-tl-md opacity-75"
-                style={{ borderColor: currentTheme.hex }}
-              />
-              <span
-                className="absolute top-3.5 right-3.5 w-4 h-4 border-t-2 border-r-2 rounded-tr-md opacity-75"
-                style={{ borderColor: currentTheme.hex }}
-              />
-              <span
-                className="absolute bottom-3.5 left-3.5 w-4 h-4 border-b-2 border-l-2 rounded-bl-md opacity-75"
-                style={{ borderColor: currentTheme.hex }}
-              />
-              <span
-                className="absolute bottom-3.5 right-3.5 w-4 h-4 border-b-2 border-r-2 rounded-br-md opacity-75"
-                style={{ borderColor: currentTheme.hex }}
-              />
-
-              <blockquote
-                style={{
-                  textShadow: `0 0 45px ${currentTheme.hex}55, 0 8px 28px rgba(0,0,0,0.95)`,
-                }}
-                className={`font-black text-white tracking-tight break-words mt-1 ${getTextSizeClass(
-                  displayedMessage.content.length
-                )}`}
-              >
-                {displayedMessage.content}
-              </blockquote>
-            </div>
-          </div>
-        ) : (
-          /* BEKLEME MODU HERO BAŞLIĞI */
-          <div className="text-center">
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-300 text-xs md:text-sm font-black tracking-[0.35em] uppercase mb-3">
-              <Radio size={16} className="animate-pulse" /> MASADAKİ QR KODU OKUT
-            </div>
-            <h2
-              style={{ textShadow: '0 0 60px rgba(255,255,255,0.2)' }}
-              className="text-3xl md:text-6xl font-black tracking-tight uppercase text-white leading-tight"
-            >
-              DJ&apos;İN HANGİSİNİ ÇALACAĞINI SEN BELİRLE
-            </h2>
-          </div>
-        )}
-
-        {/* 2. ALT BLOK: YENİ TASARIMLI PODYUM / VU-METRE OYLAMA PODLARI (ORTALI) */}
-        <div className="w-full flex flex-col md:flex-row items-center justify-center gap-5 md:gap-7">
-          {voteCards.map((card) => {
-            const Icon = card.icon;
-            const isLeading = hasLeader && card.count === maxVotes;
-            const isTrailing = hasLeader && !isLeading;
-
-            const sizeClasses = isLeading
-              ? 'w-full md:flex-[1.45] min-h-[215px] md:min-h-[255px] p-6 md:p-8 z-20'
-              : isTrailing
-              ? 'w-full md:flex-1 min-h-[175px] md:min-h-[205px] p-5 md:p-6 opacity-80'
-              : 'w-full md:flex-1 min-h-[190px] md:min-h-[225px] p-6';
-
-            return (
-              <div
-                key={card.id}
-                className={`relative rounded-[2rem] bg-[#090812]/80 backdrop-blur-2xl border-2 ring-1 ring-white/[0.06] transition-all duration-700 ease-out flex flex-col justify-between ${
-                  isLeading ? card.borderLead : card.borderNormal
-                } ${sizeClasses}`}
-              >
-                {/* Lider İse Üst Ortaya Oturan Altın Taç Rozeti */}
-                {isLeading && (
-                  <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 z-30">
-                    <div className="inline-flex items-center gap-1.5 px-4 py-1 rounded-full bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 text-black text-xs font-black tracking-[0.2em] uppercase shadow-[0_0_25px_rgba(251,191,36,0.75)]">
-                      <Crown size={14} fill="currentColor" />
-                      <span>ÖNDE</span>
-                    </div>
-                  </div>
-                )}
-
-                {/* İç Katman (Aşağıdan Yukarıya Yükselen VU-Metre Dolgusu + Cam Parlaması) */}
-                <div className="absolute inset-0 rounded-[1.9rem] overflow-hidden pointer-events-none">
-                  {/* Diyagonal Cam Yansıması */}
-                  <div className="absolute inset-0 bg-[linear-gradient(135deg,rgba(255,255,255,0.07)_0%,transparent_48%)]" />
-
-                  {/* Aşağıdan Yukarıya Dolan Neon Enerji Seviyesi */}
-                  <div
-                    className={`absolute inset-x-0 bottom-0 bg-gradient-to-t ${card.riseGradient} transition-all duration-700`}
-                    style={{ height: `${Math.max(card.pct, isLeading ? 22 : 10)}%` }}
-                  />
-
-                  {/* Üst Kenar Neon Çizgisi */}
-                  {isLeading && (
-                    <div
-                      className="absolute top-0 inset-x-8 h-[3px] rounded-full"
-                      style={{ backgroundColor: card.hex }}
-                    />
-                  )}
-                </div>
-
-                {/* Üst Satır: Tür Başlığı + İkon */}
-                <div className="relative z-10 flex items-center justify-between gap-3">
-                  <div>
-                    <h3
-                      className={`font-black tracking-wide text-white transition-all duration-500 ${
-                        isLeading ? 'text-2xl md:text-4xl' : 'text-lg md:text-2xl'
-                      }`}
-                    >
-                      {card.title}
-                    </h3>
-                    <span className="text-[10px] md:text-xs font-bold tracking-[0.25em] text-white/45 uppercase block mt-0.5">
-                      {card.subtitle}
-                    </span>
-                  </div>
-
-                  <div
-                    className={`rounded-2xl flex items-center justify-center bg-white/[0.05] border border-white/15 shrink-0 transition-all duration-500 ${
-                      isLeading ? 'w-14 h-14 md:w-16 md:h-16' : 'w-11 h-11 md:w-12 md:h-12'
-                    }`}
-                    style={{ color: card.hex }}
-                  >
-                    <Icon size={isLeading ? 30 : 22} />
-                  </div>
-                </div>
-
-                {/* Orta Satır: Dev Yüzde & Canlı Ekolayzır */}
-                <div className="relative z-10 flex items-end justify-between my-3">
-                  <div className="flex items-baseline gap-3">
-                    <span
-                      style={
-                        isLeading
-                          ? { textShadow: `0 0 42px ${card.hex}99` }
-                          : undefined
-                      }
-                      className={`font-black tabular-nums leading-none transition-all duration-500 ${
-                        card.text
-                      } ${isLeading ? 'text-6xl md:text-8xl' : 'text-4xl md:text-6xl'}`}
-                    >
-                      %{card.pct}
-                    </span>
-                    <span className="text-xs md:text-sm font-black tracking-widest text-white/45 uppercase">
-                      {card.count} OY
-                    </span>
-                  </div>
-
-                  {isLeading && (
-                    <div className="flex items-end gap-1.5 h-10 md:h-12">
-                      <span className={`w-1.5 ${card.barBg} rounded-full animate-[eqBar_0.5s_ease-in-out_infinite]`} />
-                      <span className={`w-1.5 ${card.barBg} rounded-full animate-[eqBar_0.7s_ease-in-out_infinite_0.1s]`} />
-                      <span className={`w-1.5 ${card.barBg} rounded-full animate-[eqBar_0.4s_ease-in-out_infinite_0.2s]`} />
-                      <span className={`w-1.5 ${card.barBg} rounded-full animate-[eqBar_0.65s_ease-in-out_infinite_0.15s]`} />
-                      <span className={`w-1.5 ${card.barBg} rounded-full animate-[eqBar_0.55s_ease-in-out_infinite_0.25s]`} />
-                    </div>
-                  )}
-                </div>
-
-                {/* Alt Satır: İnce Yatay İlerleme Çubuğu */}
-                <div className={`relative z-10 w-full h-2 rounded-full ${card.trackBg} overflow-hidden`}>
-                  <div
-                    className={`h-full rounded-full ${card.barBg} transition-all duration-700`}
-                    style={{ width: `${card.pct}%` }}
-                  />
+              <div className="absolute top-0 left-1/2 -translate-x-1/2 z-20">
+                <div
+                  className={`inline-flex items-center gap-2.5 px-5 py-1.5 rounded-full border backdrop-blur-xl text-xs md:text-sm font-black tracking-[0.32em] uppercase shadow-lg ${currentTheme.badgeBg}`}
+                >
+                  <CategoryIcon size={17} />
+                  <span>{currentTheme.label}</span>
                 </div>
               </div>
-            );
-          })}
-        </div>
-      </section>
+
+              <div
+                className={`relative rounded-3xl bg-[#090812]/85 backdrop-blur-2xl border ${currentTheme.borderGlow} px-8 py-7 md:px-14 md:py-9 text-center overflow-hidden`}
+              >
+                <div className={`absolute top-0 inset-x-12 h-[2px] bg-gradient-to-r ${currentTheme.laserLine}`} />
+                <div className={`absolute bottom-0 inset-x-12 h-[2px] bg-gradient-to-r ${currentTheme.laserLine}`} />
+
+                <span
+                  className="absolute top-3.5 left-3.5 w-4 h-4 border-t-2 border-l-2 rounded-tl-md opacity-75"
+                  style={{ borderColor: currentTheme.hex }}
+                />
+                <span
+                  className="absolute top-3.5 right-3.5 w-4 h-4 border-t-2 border-r-2 rounded-tr-md opacity-75"
+                  style={{ borderColor: currentTheme.hex }}
+                />
+                <span
+                  className="absolute bottom-3.5 left-3.5 w-4 h-4 border-b-2 border-l-2 rounded-bl-md opacity-75"
+                  style={{ borderColor: currentTheme.hex }}
+                />
+                <span
+                  className="absolute bottom-3.5 right-3.5 w-4 h-4 border-b-2 border-r-2 rounded-br-md opacity-75"
+                  style={{ borderColor: currentTheme.hex }}
+                />
+
+                <blockquote
+                  style={{
+                    textShadow: `0 0 45px ${currentTheme.hex}55, 0 8px 28px rgba(0,0,0,0.95)`,
+                  }}
+                  className={`font-black text-white tracking-tight break-words mt-1 ${getTextSizeClass(
+                    displayedMessage.content.length
+                  )}`}
+                >
+                  {displayedMessage.content}
+                </blockquote>
+              </div>
+            </div>
+          ) : (
+            <div className="text-center">
+              <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-300 text-xs md:text-sm font-black tracking-[0.35em] uppercase mb-3">
+                <Radio size={16} className="animate-pulse" /> MASADAKİ QR KODU OKUT
+              </div>
+              <h2
+                style={{ textShadow: '0 0 60px rgba(255,255,255,0.2)' }}
+                className="text-3xl md:text-6xl font-black tracking-tight uppercase text-white leading-tight"
+              >
+                DJ&apos;İN HANGİSİNİ ÇALACAĞINI SEN BELİRLE
+              </h2>
+            </div>
+          )}
+
+          {/* 2. ALT BLOK: OYLAMA PODLARI */}
+          <div className="w-full flex flex-col md:flex-row items-center justify-center gap-5 md:gap-7">
+            {voteCards.map((card) => {
+              const Icon = card.icon;
+              const isLeading = hasLeader && card.count === maxVotes;
+              const isTrailing = hasLeader && !isLeading;
+
+              const sizeClasses = isLeading
+                ? 'w-full md:flex-[1.45] min-h-[215px] md:min-h-[255px] p-6 md:p-8 z-20'
+                : isTrailing
+                ? 'w-full md:flex-1 min-h-[175px] md:min-h-[205px] p-5 md:p-6 opacity-80'
+                : 'w-full md:flex-1 min-h-[190px] md:min-h-[225px] p-6';
+
+              return (
+                <div
+                  key={card.id}
+                  className={`relative rounded-[2rem] bg-[#090812]/80 backdrop-blur-2xl border-2 ring-1 ring-white/[0.06] transition-all duration-700 ease-out flex flex-col justify-between ${
+                    isLeading ? card.borderLead : card.borderNormal
+                  } ${sizeClasses}`}
+                >
+                  {isLeading && (
+                    <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 z-30">
+                      <div className="inline-flex items-center gap-1.5 px-4 py-1 rounded-full bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 text-black text-xs font-black tracking-[0.2em] uppercase shadow-[0_0_25px_rgba(251,191,36,0.75)]">
+                        <Crown size={14} fill="currentColor" />
+                        <span>ÖNDE</span>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="absolute inset-0 rounded-[1.9rem] overflow-hidden pointer-events-none">
+                    <div className="absolute inset-0 bg-[linear-gradient(135deg,rgba(255,255,255,0.07)_0%,transparent_48%)]" />
+                    <div
+                      className={`absolute inset-x-0 bottom-0 bg-gradient-to-t ${card.riseGradient} transition-all duration-700`}
+                      style={{ height: `${Math.max(card.pct, isLeading ? 22 : 10)}%` }}
+                    />
+                    {isLeading && (
+                      <div
+                        className="absolute top-0 inset-x-8 h-[3px] rounded-full"
+                        style={{ backgroundColor: card.hex }}
+                      />
+                    )}
+                  </div>
+
+                  <div className="relative z-10 flex items-center justify-between gap-3">
+                    <div>
+                      <h3
+                        className={`font-black tracking-wide text-white transition-all duration-500 ${
+                          isLeading ? 'text-2xl md:text-4xl' : 'text-lg md:text-2xl'
+                        }`}
+                      >
+                        {card.title}
+                      </h3>
+                      <span className="text-[10px] md:text-xs font-bold tracking-[0.25em] text-white/45 uppercase block mt-0.5">
+                        {card.subtitle}
+                      </span>
+                    </div>
+
+                    <div
+                      className={`rounded-2xl flex items-center justify-center bg-white/[0.05] border border-white/15 shrink-0 transition-all duration-500 ${
+                        isLeading ? 'w-14 h-14 md:w-16 md:h-16' : 'w-11 h-11 md:w-12 md:h-12'
+                      }`}
+                      style={{ color: card.hex }}
+                    >
+                      <Icon size={isLeading ? 30 : 22} />
+                    </div>
+                  </div>
+
+                  <div className="relative z-10 flex items-end justify-between my-3">
+                    <div className="flex items-baseline gap-3">
+                      <span
+                        style={
+                          isLeading
+                            ? { textShadow: `0 0 42px ${card.hex}99` }
+                            : undefined
+                        }
+                        className={`font-black tabular-nums leading-none transition-all duration-500 ${
+                          card.text
+                        } ${isLeading ? 'text-6xl md:text-8xl' : 'text-4xl md:text-6xl'}`}
+                      >
+                        %{card.pct}
+                      </span>
+                      <span className="text-xs md:text-sm font-black tracking-widest text-white/45 uppercase">
+                        {card.count} OY
+                      </span>
+                    </div>
+
+                    {isLeading && (
+                      <div className="flex items-end gap-1.5 h-10 md:h-12">
+                        <span className={`w-1.5 ${card.barBg} rounded-full animate-[eqBar_0.5s_ease-in-out_infinite]`} />
+                        <span className={`w-1.5 ${card.barBg} rounded-full animate-[eqBar_0.7s_ease-in-out_infinite_0.1s]`} />
+                        <span className={`w-1.5 ${card.barBg} rounded-full animate-[eqBar_0.4s_ease-in-out_infinite_0.2s]`} />
+                        <span className={`w-1.5 ${card.barBg} rounded-full animate-[eqBar_0.65s_ease-in-out_infinite_0.15s]`} />
+                        <span className={`w-1.5 ${card.barBg} rounded-full animate-[eqBar_0.55s_ease-in-out_infinite_0.25s]`} />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className={`relative z-10 w-full h-2 rounded-full ${card.trackBg} overflow-hidden`}>
+                    <div
+                      className={`h-full rounded-full ${card.barBg} transition-all duration-700`}
+                      style={{ width: `${card.pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* ALT BİLGİ ŞERİDİ */}
       <footer className="relative z-10 flex items-center justify-between text-white/35 font-black tracking-[0.35em] text-[10px] md:text-xs uppercase">
-        <span>CHERRY MOOD • OVERHEARD</span>
+        <span>CHERRY MOOD • SÜLEYMANPAŞA / TEKİRDAĞ</span>
         <span className="flex items-center gap-2">
           <Music size={13} className="text-red-400" /> DJ TURGAY ÖZDEMİR • OFFDAY ORGANİZASYON
         </span>

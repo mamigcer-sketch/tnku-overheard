@@ -123,7 +123,7 @@ export async function castMixVote(genre: string, voterId?: string) {
   return { success: true, stats };
 }
 
-// Admin panelinden manuel toplu/tekli oy ekle (Tüm Prisma sürümleriyle tam uyumlu)
+// Admin panelinden manuel toplu/tekli oy ekle
 export async function addAdminMixVotes(genre: string, amount: number = 1) {
   try {
     if (!MIX_LOCATIONS.includes(genre)) {
@@ -189,6 +189,64 @@ export async function resetMixVotes() {
   revalidatePath('/admin');
 
   return await getMixVoteStats();
+}
+
+// 🎤 CANLI NAKARAT / KARAOKE İŞLEMLERİ (Sadece DJ Ekranı)
+export async function getActiveChorus() {
+  noStore();
+  return await prisma.post.findFirst({
+    where: {
+      type: 'MIX_CHORUS',
+      status: 'ACTIVE_CHORUS',
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+}
+
+export async function setActiveChorus(songTitle: string, lyrics: string) {
+  const cleanLyrics = (lyrics || '').trim();
+  if (!cleanLyrics) {
+    return { error: 'Nakarat sözü boş olamaz!' };
+  }
+
+  const cleanTitle = (songTitle || 'CANLI NAKARAT').trim().toUpperCase();
+
+  await prisma.post.updateMany({
+    where: {
+      type: 'MIX_CHORUS',
+      status: 'ACTIVE_CHORUS',
+    },
+    data: { status: 'COMPLETED' },
+  });
+
+  const created = await prisma.post.create({
+    data: {
+      type: 'MIX_CHORUS',
+      location: cleanTitle,
+      content: cleanLyrics,
+      status: 'ACTIVE_CHORUS',
+    },
+  });
+
+  revalidatePath('/dj');
+  revalidatePath('/admin');
+
+  return { success: true, chorus: created };
+}
+
+export async function clearActiveChorus() {
+  await prisma.post.updateMany({
+    where: {
+      type: 'MIX_CHORUS',
+      status: 'ACTIVE_CHORUS',
+    },
+    data: { status: 'COMPLETED' },
+  });
+
+  revalidatePath('/dj');
+  revalidatePath('/admin');
+
+  return { success: true };
 }
 
 // Bekleyen istek şarkıları ve mesajları getir
